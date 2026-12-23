@@ -4,9 +4,9 @@
 //! 1. With `--unwind 4` -> must-fail on CBMC's unwinding assertion.
 //! 2. With `--unwind 10` -> must-pass with `--unwinding-assertions` + cover.
 
-const zkani = @import("zkani");
+const ziguard = @import("ziguard");
 
-pub const panic = zkani.panic;
+pub const panic = ziguard.panic;
 
 fn boundedSum(buf: []const u8, count: usize) u16 {
     var total: u16 = 0;
@@ -18,17 +18,17 @@ fn boundedSum(buf: []const u8, count: usize) u16 {
 }
 
 pub export fn proof_bounded_loop() void {
-    const buf = zkani.any([8]u8);
-    const count = zkani.any(usize);
-    zkani.assume(count <= buf.len);
+    const buf = ziguard.any([8]u8);
+    const count = ziguard.any(usize);
+    ziguard.assume(count <= buf.len);
 
     const total = boundedSum(buf[0..], count);
-    zkani.assert(
+    ziguard.assert(
         total <= @as(u16, @intCast(count)) * 255,
         "sum cannot exceed count * 255",
     );
 
-    zkani.cover(count == 0);
-    zkani.cover(count == 8);
-    zkani.cover(total > 0);
+    ziguard.cover(count == 0);
+    ziguard.cover(count == 8);
+    ziguard.cover(total > 0);
 }

@@ -1,4 +1,4 @@
-//! Human-readable and machine-readable (`--json`) reporting for zkani.
+//! Human-readable and machine-readable (`--json`) reporting for ziguard.
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
@@ -204,7 +204,7 @@ test "renderHuman and renderJson produce valid output with zero leaks" {
             var r: pipeline.HarnessResult = blk: {
                 const fp = try gpa.dupe(
                     u8,
-                    "examples/alignment/align_up_buggy.zig",
+                    "examples/alignment/buggy.zig",
                 );
                 errdefer gpa.free(fp);
                 const fn_name = try gpa.dupe(u8, "proof_align_up_buggy");
@@ -213,7 +213,7 @@ test "renderHuman and renderJson produce valid output with zero leaks" {
                 errdefer gpa.free(reason);
                 const loc_file = try gpa.dupe(
                     u8,
-                    "examples/alignment/align_up_buggy.zig",
+                    "examples/alignment/buggy.zig",
                 );
                 errdefer gpa.free(loc_file);
                 const loc_src = try gpa.dupe(
@@ -251,7 +251,7 @@ test "renderHuman and renderJson produce valid output with zero leaks" {
 
         const human = try renderHuman(gpa, &rep);
         defer gpa.free(human);
-        const exp_loc = "examples/alignment/align_up_buggy.zig:15:18";
+        const exp_loc = "examples/alignment/buggy.zig:15:18";
         try std.testing.expect(std.mem.indexOf(u8, human, exp_loc) != null);
         try std.testing.expect(std.mem.indexOf(u8, human, "addr = ") != null);
 

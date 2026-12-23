@@ -1,6 +1,6 @@
-//! Core formal verification primitives for zkani (Zig -> C -> CBMC).
+//! Core formal verification primitives for ziguard (Zig -> C -> CBMC).
 //!
-//! Proof harnesses import this module as `@import("zkani")` and use `any`,
+//! Proof harnesses import this module as `@import("ziguard")` and use `any`,
 //! `assume`, `assert`, and `cover` to specify symbolic inputs, preconditions,
 //! safety properties, and reachability checks.
 
@@ -14,10 +14,10 @@ const INLINE_ARRAY_UNROLL_LIMIT: usize = 64;
 const ENUM_QUOTA_PER_VARIANT: usize = 4;
 const ENUM_QUOTA_BASE: usize = 1000;
 
-// CBMC built-in verification primitives (backed by shim/zkani_cbmc_shim.h).
+// CBMC built-in verification primitives (backed by shim/cbmc.h).
 extern fn __CPROVER_assume(cond: bool) void;
 extern fn __CPROVER_cover(cond: bool) void;
-extern fn zkani_assert(cond: bool, msg_ptr: [*]const u8, msg_len: usize) void;
+extern fn ziguard_assert(cond: bool, msg_ptr: [*]const u8, msg_len: usize) void;
 
 // CBMC native nondeterminism primitives. CBMC treats any undefined function
 // prefixed with `nondet_` as an unconstrained symbolic value generator of its
@@ -42,16 +42,16 @@ pub inline fn assume(cond: bool) void {
 /// Verifies that `cond` holds on all reachable symbolic paths.
 ///
 /// `msg` may be a string literal coerced to `[]const u8` or any runtime slice.
-/// It is forwarded to `zkani_assert` without dereferencing so
+/// It is forwarded to `ziguard_assert` without dereferencing so
 /// `--pointer-check` and `--bounds-check` never raise false positives on slice
 /// metadata.
 pub inline fn assert(cond: bool, msg: []const u8) void {
-    zkani_assert(cond, msg.ptr, msg.len);
+    ziguard_assert(cond, msg.ptr, msg.len);
 }
 
 /// Marks a reachability goal for CBMC `--cover cover`.
 ///
-/// Marked `inline` so each `zkani.cover(...)` call site emits its own
+/// Marked `inline` so each `ziguard.cover(...)` call site emits its own
 /// `__CPROVER_cover` call in the enclosing proof harness and is tracked as an
 /// independent coverage goal.
 pub inline fn cover(cond: bool) void {
@@ -85,7 +85,7 @@ pub fn any(comptime T: type) T {
             32 => nondet_f32(),
             64 => nondet_f64(),
             else => @compileError(
-                "zkani.any: unsupported floating-point type '" ++
+                "ziguard.any: unsupported floating-point type '" ++
                     @typeName(T) ++
                     "' (CBMC C math support is limited to f32 and f64)",
             ),
@@ -95,14 +95,14 @@ pub fn any(comptime T: type) T {
         .@"struct" => |info| anyStruct(T, info),
         .optional => |info| if (any(bool)) any(info.child) else null,
         .pointer => @compileError(
-            "zkani.any: pointer/slice type '" ++ @typeName(T) ++
+            "ziguard.any: pointer/slice type '" ++ @typeName(T) ++
                 "' is not supported because unconstrained addresses or " ++
                 "slice lengths are unsound; instead construct a fixed-size " ++
-                "backing array with zkani.any([N]Elem) and take a pointer " ++
+                "backing array with ziguard.any([N]Elem) and take a pointer " ++
                 "or slice to it",
         ),
         else => @compileError(
-            "zkani.any: unsupported type '" ++ @typeName(T) ++
+            "ziguard.any: unsupported type '" ++ @typeName(T) ++
                 "' (" ++ @tagName(@typeInfo(T)) ++ ")",
         ),
     };
@@ -151,7 +151,7 @@ fn anyInt(comptime T: type, comptime info: std.lang.Type.Int) T {
 fn anyEnum(comptime T: type, comptime info: std.lang.Type.Enum) T {
     if (info.mode == .exhaustive and info.field_values.len == 0) {
         @compileError(
-            "zkani.any: cannot construct value of empty exhaustive enum '" ++
+            "ziguard.any: cannot construct value of empty exhaustive enum '" ++
                 @typeName(T) ++ "'",
         );
     }

@@ -2,19 +2,19 @@
 //!
 //! Separated from process I/O in `compile.zig` so these security-critical
 //! scanners remain small, self-contained, and directly verifiable by
-//! `proofs/compile_proof.zig`.
+//! `proofs/compile.zig`.
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 
 // Bounds sanitized temp-file stems to avoid OS filename length limits while
-// preserving human-readable `.c` / `.goto` names under `/tmp/zkani-run-*`.
+// preserving human-readable `.c` / `.goto` names under `/tmp/ziguard-run-*`.
 pub const MAX_SAFE_STEM_LEN: usize = 64;
 
 const COMMENT_BLOAT_MARKER = "/* debug.defaultPanic";
 
 // Zig C-backend declarations emitted only when hosted `defaultPanic` /
-// `Io.Threaded` / DWARF unwinding is pulled in instead of `zkani.panic`.
+// `Io.Threaded` / DWARF unwinding is pulled in instead of `ziguard.panic`.
 const NON_COMMENT_BLOAT_MARKERS = [_][]const u8{
     "debug_defaultPanic__",
     "struct Io_Threaded_",

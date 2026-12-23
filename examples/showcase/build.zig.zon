@@ -1,10 +1,10 @@
 .{
-    .name = .zkani_showcase,
+    .name = .ziguard_showcase,
     .version = "0.1.0",
-    .fingerprint = 0x400f1a1956308ba9,
+    .fingerprint = 0xac2d48d32f92950b,
     .minimum_zig_version = "0.17.0",
     .dependencies = .{
-        .zkani = .{
+        .ziguard = .{
             .path = "../..",
         },
     },

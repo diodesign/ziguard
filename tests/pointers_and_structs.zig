@@ -3,9 +3,9 @@
 //! >=1000-variant exhaustive enum exercising `anyEnum`'s branch quota and
 //! `@fromBackingInt`).
 
-const zkani = @import("zkani");
+const ziguard = @import("ziguard");
 
-pub const panic = zkani.panic;
+pub const panic = ziguard.panic;
 
 const Mode = enum(u8) {
     idle = 1,
@@ -66,79 +66,79 @@ fn updateViaPointer(ptr: *u32, delta: u32) void {
 /// Must-pass: pointer/slice operations over a fixed backing array plus
 /// regular, `packed`, `extern`, optional, and enum invariants.
 pub export fn proof_struct_and_pointer_invariants_pass() void {
-    var backing = zkani.any([6]u32);
+    var backing = ziguard.any([6]u32);
     const slice: []u32 = backing[0..];
-    const idx = zkani.any(usize);
-    zkani.assume(idx < slice.len);
-    zkani.assume(slice[idx] <= 1000);
+    const idx = ziguard.any(usize);
+    ziguard.assume(idx < slice.len);
+    ziguard.assume(slice[idx] <= 1000);
 
     const before = slice[idx];
     const elem_ptr: *u32 = &slice[idx];
     updateViaPointer(elem_ptr, 5);
-    zkani.assert(
+    ziguard.assert(
         backing[idx] == before + 5,
         "pointer write must update backing array element",
     );
 
-    const desc = zkani.any(Descriptor);
-    zkani.assume(desc.header.count <= 6);
-    zkani.assume(desc.flags.reserved == 0);
+    const desc = ziguard.any(Descriptor);
+    ziguard.assume(desc.header.count <= 6);
+    ziguard.assume(desc.flags.reserved == 0);
 
     // Exhaustive enum must only take declared tags (1, 4, or 9).
     const mode_raw = @backingInt(desc.mode);
-    zkani.assert(
+    ziguard.assert(
         mode_raw == 1 or mode_raw == 4 or mode_raw == 9,
         "exhaustive enum must match declared variants",
     );
 
     // Packed struct bit layout invariant: reserved high byte is zero.
     const raw_flags: u16 = @bitCast(desc.flags);
-    zkani.assert(
+    ziguard.assert(
         (raw_flags >> 8) == 0,
         "packed struct reserved high byte must be zero",
     );
 
     // Comptime field preserved.
-    zkani.assert(desc.version == 2, "comptime field must keep default value");
+    ziguard.assert(desc.version == 2, "comptime field must keep default value");
 
     // Extern struct + optional derived remaining-capacity invariant.
     if (desc.limit) |lim| {
         if (desc.header.count <= lim) {
             const remaining = lim - desc.header.count;
-            zkani.assert(
+            ziguard.assert(
                 remaining + desc.header.count == lim,
                 "remaining plus count must reconstruct optional limit",
             );
-            zkani.assert(
+            ziguard.assert(
                 remaining <= lim,
                 "remaining capacity must not exceed optional limit",
             );
         }
     }
 
-    zkani.cover(desc.mode == .idle);
-    zkani.cover(desc.mode == .fault);
-    zkani.cover(desc.limit == null);
-    zkani.cover(desc.limit != null);
-    zkani.cover(desc.flags.readable and !desc.flags.writable);
+    ziguard.cover(desc.mode == .idle);
+    ziguard.cover(desc.mode == .fault);
+    ziguard.cover(desc.limit == null);
+    ziguard.cover(desc.limit != null);
+    ziguard.cover(desc.flags.readable and !desc.flags.writable);
 }
 
 /// Must-pass: >=1000-variant exhaustive enum compiles without caller
 /// `@setEvalBranchQuota` and stays within its valid tag range.
 pub export fn proof_large_enum_pass() void {
-    const e = zkani.any(LargeEnum);
+    const e = ziguard.any(LargeEnum);
     const raw = @backingInt(e);
-    zkani.assert(raw < 1024, "large exhaustive enum tag must be < 1024");
-    zkani.cover(raw == 0);
-    zkani.cover(raw == 1023);
+    ziguard.assert(raw < 1024, "large exhaustive enum tag must be < 1024");
+    ziguard.cover(raw == 0);
+    ziguard.cover(raw == 1023);
 }
 
-/// Must-fail: intentionally broken struct invariant caught by `zkani.assert`.
+/// Must-fail: intentionally broken struct invariant caught by `ziguard.assert`.
 pub export fn proof_broken_struct_invariant_fail() void {
-    const desc = zkani.any(Descriptor);
-    zkani.assume(desc.flags.readable);
+    const desc = ziguard.any(Descriptor);
+    ziguard.assume(desc.flags.readable);
     // Bug: `writable` is unconstrained, so `readable` does not imply it.
-    zkani.assert(
+    ziguard.assert(
         desc.flags.writable,
         "readable implies writable (intentional bug)",
     );
@@ -147,10 +147,10 @@ pub export fn proof_broken_struct_invariant_fail() void {
 /// Must-fail: writing through a slice derived from a backing array with an
 /// unchecked index triggers `outOfBounds`.
 pub export fn proof_pointer_slice_oob_fail() void {
-    var backing = zkani.any([6]u32);
+    var backing = ziguard.any([6]u32);
     const slice: []u32 = backing[0..];
-    const idx = zkani.any(usize);
-    zkani.assume(idx <= slice.len);
+    const idx = ziguard.any(usize);
+    ziguard.assume(idx <= slice.len);
     const elem_ptr: *u32 = &slice[idx];
     elem_ptr.* = 0;
 }

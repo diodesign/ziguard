@@ -1,6 +1,6 @@
-# zkani project contributors
+# ziguard project contributors
 
-Unless otherwise stated, all zkani source code and provided binaries are
+Unless otherwise stated, all ziguard source code and provided binaries are
 distributed under the MIT License. Each contributor retains the copyright
 of their respective project contributions.
 

@@ -5,9 +5,9 @@
 //! CBMC catches this bug and emits a concrete counterexample for `addr` and
 //! `alignment`.
 
-const zkani = @import("zkani");
+const ziguard = @import("ziguard");
 
-pub const panic = zkani.panic;
+pub const panic = ziguard.panic;
 
 /// Aligns `addr` upward to the next multiple of power-of-two `alignment`.
 /// BUG: `addr + (alignment - 1)` overflows near `maxInt(u64)`.
@@ -16,24 +16,24 @@ pub fn alignUp(addr: u64, alignment: u64) u64 {
 }
 
 pub export fn proof_align_up_buggy() void {
-    const addr = zkani.any(u64);
-    const alignment = zkani.any(u64);
+    const addr = ziguard.any(u64);
+    const alignment = ziguard.any(u64);
 
     // Precondition: `alignment` is a non-zero power of two.
-    zkani.assume(alignment > 0);
-    zkani.assume((alignment & (alignment - 1)) == 0);
+    ziguard.assume(alignment > 0);
+    ziguard.assume((alignment & (alignment - 1)) == 0);
 
     const aligned = alignUp(addr, alignment);
 
-    zkani.assert(
+    ziguard.assert(
         aligned >= addr,
         "aligned address must be >= input address",
     );
-    zkani.assert(
+    ziguard.assert(
         (aligned & (alignment - 1)) == 0,
         "result must be aligned",
     );
-    zkani.assert(
+    ziguard.assert(
         aligned - addr < alignment,
         "result must be the minimal aligned address",
     );

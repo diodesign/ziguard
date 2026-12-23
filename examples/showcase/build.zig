@@ -1,11 +1,11 @@
 const std = @import("std");
-const zkani = @import("zkani");
+const ziguard = @import("ziguard");
 
 /// Single source of truth for showcase package paths.
 const Layout = struct {
     pub const range_alloc = "src/range_alloc.zig";
     pub const main_root = "src/main.zig";
-    pub const verify_range_alloc = "proofs/verify_range_alloc.zig";
+    pub const verify_range_alloc = "proofs/range_alloc.zig";
 };
 
 pub fn build(b: *std.Build) void {
@@ -39,19 +39,19 @@ pub fn build(b: *std.Build) void {
     const run_lib_tests = b.addRunArtifact(lib_tests);
     b.step("test", "Run unit tests").dependOn(&run_lib_tests.step);
 
-    const zkani_dep = b.dependency("zkani", .{});
-    const proof_imports = [_]zkani.ModuleImport{
+    const ziguard_dep = b.dependency("ziguard", .{});
+    const proof_imports = [_]ziguard.ModuleImport{
         .{
             .name = "range_alloc",
             .source_file = b.path(Layout.range_alloc),
         },
     };
 
-    const verify_host = zkani.addVerifyStep(b, zkani_dep, .{
+    const verify_host = ziguard.addVerifyStep(b, ziguard_dep, .{
         .root_source_file = b.path(Layout.verify_range_alloc),
         .imports = &proof_imports,
     });
-    const verify_riscv = zkani.addVerifyStep(b, zkani_dep, .{
+    const verify_riscv = ziguard.addVerifyStep(b, ziguard_dep, .{
         .root_source_file = b.path(Layout.verify_range_alloc),
         .imports = &proof_imports,
         .target = "riscv64-freestanding",

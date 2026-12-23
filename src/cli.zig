@@ -1,4 +1,4 @@
-//! Top-level CLI entry point for zkani.
+//! Top-level CLI entry point for ziguard.
 //!
 //! Dispatches `verify`, `list`, `version`, and `help` commands via `args.zig`,
 //! discovers `pub export fn proof_*()` harnesses via `std.zig.Ast`, runs the
@@ -22,7 +22,7 @@ const EXIT_USAGE: u8 = 2;
 
 pub fn main(init: std.process.Init) u8 {
     return runMain(init) catch |err| {
-        std.debug.print("zkani error: {s}\n", .{@errorName(err)});
+        std.debug.print("ziguard error: {s}\n", .{@errorName(err)});
         return EXIT_FAIL;
     };
 }
@@ -39,7 +39,7 @@ fn runMain(init: std.process.Init) !u8 {
     }
 
     var parsed = args_mod.parse(gpa, argv.items) catch |err| {
-        std.debug.print("zkani: {s}\n", .{args_mod.errorMessage(err)});
+        std.debug.print("ziguard: {s}\n", .{args_mod.errorMessage(err)});
         return EXIT_USAGE;
     };
     defer parsed.deinit(gpa);
@@ -50,7 +50,7 @@ fn runMain(init: std.process.Init) !u8 {
             return EXIT_OK;
         },
         .version => {
-            const msg = try gpa.print("zkani {s}\n", .{version});
+            const msg = try gpa.print("ziguard {s}\n", .{version});
             defer gpa.free(msg);
             try writeStdout(io, msg);
             return EXIT_OK;
@@ -71,7 +71,7 @@ fn runList(
         cfg.inputs.items,
         cfg.filter,
     ) catch |err| {
-        std.debug.print("zkani list failed: {s}\n", .{@errorName(err)});
+        std.debug.print("ziguard list failed: {s}\n", .{@errorName(err)});
         return EXIT_FAIL;
     };
     defer {
@@ -115,7 +115,7 @@ fn runVerify(
         cfg.inputs.items,
         cfg.filter,
     ) catch |err| {
-        std.debug.print("zkani discovery failed: {s}\n", .{@errorName(err)});
+        std.debug.print("ziguard discovery failed: {s}\n", .{@errorName(err)});
         return EXIT_FAIL;
     };
     defer {
@@ -125,7 +125,7 @@ fn runVerify(
 
     if (harnesses.items.len == 0) {
         std.debug.print(
-            "zkani: no `pub export fn proof_*()` harnesses found\n",
+            "ziguard: no `pub export fn proof_*()` harnesses found\n",
             .{},
         );
         return EXIT_FAIL;
@@ -134,7 +134,7 @@ fn runVerify(
     const run_res = pipeline.runVerification(gpa, io, cfg, harnesses.items);
     var report = run_res catch |err| {
         std.debug.print(
-            "zkani verification error: {s}\n",
+            "ziguard verification error: {s}\n",
             .{@errorName(err)},
         );
         return EXIT_FAIL;
@@ -194,28 +194,28 @@ fn writeStdout(io: Io, bytes: []const u8) !void {
 
 fn usageText() []const u8 {
     return (
-        \\zkani - Bounded Model Checker for Zig via CBMC
+        \\ziguard - Bounded Model Checker for Zig via CBMC
         \\
         \\Usage:
-        \\  zkani verify [options] <file-or-dir>...
-        \\  zkani list [options] <file-or-dir>...
-        \\  zkani version
-        \\  zkani help
+        \\  ziguard verify [options] <file-or-dir>...
+        \\  ziguard list [options] <file-or-dir>...
+        \\  ziguard version
+        \\  ziguard help
         \\
         \\Options:
         \\  --unwind <N>           Set CBMC loop unwind bound
         \\  --target <triple>      Target triple (e.g. riscv64-freestanding)
         \\  --optimize <mode>      Debug | ReleaseSafe (safety-checked modes)
         \\  --timeout <sec>        Per-CBMC-run timeout in seconds (default: 60)
-        \\  --cover                Enforce zkani.cover reachability (default)
+        \\  --cover                Enforce ziguard.cover reachability (default)
         \\  --no-cover             Skip CBMC --cover reachability pass
-        \\  --allow-no-cover       Allow 0 zkani.cover goals without failing
+        \\  --allow-no-cover       Allow 0 ziguard.cover goals without failing
         \\  --object-bits <N>      Pass --object-bits <N> to CBMC
         \\  --filter <substr>      Only include proof_* names matching <substr>
         \\  --dep <name>=<path>    Repeatable Zig module import for proof files
         \\  --zig-lib <dir>        Override Zig stdlib directory for zig.h
-        \\  --shim <path>          Override shim/zkani_cbmc_shim.h path
-        \\  --zkani-lib <path>     Override src/lib.zig module path
+        \\  --shim <path>          Override shim/cbmc.h path
+        \\  --ziguard-lib <path>   Override src/lib.zig module path
         \\  --json                 Emit machine-readable JSON output
         \\  --verbose              Include raw C trace variables in failures
         \\  -h, --help             Show this help message

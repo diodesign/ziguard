@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""End-to-end integration tests for the zkani CLI and build.zig helper.
+"""End-to-end integration tests for the ziguard CLI and build.zig helper.
 
-Exercises `zkani list`, `zkani verify`, `--json`, source-location mapping,
+Exercises `ziguard list`, `ziguard verify`, `--json`, source-location mapping,
 counterexample extraction, cover/unwind/bloat enforcement, CWD hijack defense,
 unsafe-optimize rejection, diamond `--dep` graphs, `--object-bits` error
 reporting, freestanding targets, and an external Zig 0.17.0 consumer project
-wired via `zkani.addVerifyStep(...)`.
+wired via `ziguard.addVerifyStep(...)`.
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from consumer_integration import (
+from consumer import (
     assert_contains,
     run_cmd,
     test_downstream_consumer_build_zig,
@@ -23,9 +23,9 @@ from consumer_integration import (
 )
 
 
-def test_align_up_cli(zkani: str, repo: Path) -> None:
+def test_align_up_cli(ziguard: str, repo: Path) -> None:
     fixed = run_cmd(
-        [zkani, "verify", "examples/alignment/align_up_fixed.zig"], cwd=repo
+        [ziguard, "verify", "examples/alignment/fixed.zig"], cwd=repo
     )
     if fixed.returncode != 0:
         raise AssertionError(
@@ -36,22 +36,22 @@ def test_align_up_cli(zkani: str, repo: Path) -> None:
     assert_contains(fixed.stdout, "3/3 cover", "align_up_fixed")
 
     buggy = run_cmd(
-        [zkani, "verify", "examples/alignment/align_up_buggy.zig"], cwd=repo
+        [ziguard, "verify", "examples/alignment/buggy.zig"], cwd=repo
     )
     assert buggy.returncode != 0
     assert_contains(buggy.stdout, "Zig panic: integer overflow", "buggy")
     assert_contains(
-        buggy.stdout, "examples/alignment/align_up_buggy.zig:15:", "buggy_loc"
+        buggy.stdout, "examples/alignment/buggy.zig:15:", "buggy_loc"
     )
     assert_contains(buggy.stdout, "addr =", "buggy_cex_addr")
     assert_contains(buggy.stdout, "alignment =", "buggy_cex_align")
 
     buggy_json = run_cmd(
         [
-            zkani,
+            ziguard,
             "verify",
             "--json",
-            "examples/alignment/align_up_buggy.zig",
+            "examples/alignment/buggy.zig",
         ],
         cwd=repo,
     )
@@ -59,16 +59,16 @@ def test_align_up_cli(zkani: str, repo: Path) -> None:
     data = json.loads(buggy_json.stdout)
     assert data["failed"] == 1 and data["passed"] == 0
     row = data["results"][0]
-    assert row["location"]["file"] == "examples/alignment/align_up_buggy.zig"
+    assert row["location"]["file"] == "examples/alignment/buggy.zig"
     assert row["location"]["line"] == 15
     cex_names = {v["name"] for v in row["counterexample"]}
     assert "addr" in cex_names and "alignment" in cex_names
 
 
-def test_drift_and_failure_modes(zkani: str, repo: Path) -> None:
+def test_drift_and_failure_modes(ziguard: str, repo: Path) -> None:
     vacuous = run_cmd(
         [
-            zkani,
+            ziguard,
             "verify",
             "--filter",
             "vacuous",
@@ -84,7 +84,7 @@ def test_drift_and_failure_modes(zkani: str, repo: Path) -> None:
 
     zero_cov = run_cmd(
         [
-            zkani,
+            ziguard,
             "verify",
             "--filter",
             "zero_cover",
@@ -93,11 +93,11 @@ def test_drift_and_failure_modes(zkani: str, repo: Path) -> None:
         cwd=repo,
     )
     assert zero_cov.returncode != 0
-    assert_contains(zero_cov.stdout, "0 zkani.cover goals", "zero_cov")
+    assert_contains(zero_cov.stdout, "0 ziguard.cover goals", "zero_cov")
 
     allow_zero = run_cmd(
         [
-            zkani,
+            ziguard,
             "verify",
             "--allow-no-cover",
             "--filter",
@@ -111,11 +111,11 @@ def test_drift_and_failure_modes(zkani: str, repo: Path) -> None:
     for bad_opt in ("ReleaseFast", "ReleaseSmall"):
         rej = run_cmd(
             [
-                zkani,
+                ziguard,
                 "verify",
                 "--optimize",
                 bad_opt,
-                "examples/alignment/align_up_fixed.zig",
+                "examples/alignment/fixed.zig",
             ],
             cwd=repo,
         )
@@ -123,7 +123,7 @@ def test_drift_and_failure_modes(zkani: str, repo: Path) -> None:
         assert_contains(rej.stderr, "ReleaseSafe", f"reject_{bad_opt}")
 
     unwind_fail = run_cmd(
-        [zkani, "verify", "--unwind", "4", "tests/unwind_bounds.zig"],
+        [ziguard, "verify", "--unwind", "4", "tests/unwind_bounds.zig"],
         cwd=repo,
     )
     assert unwind_fail.returncode != 0
@@ -132,14 +132,14 @@ def test_drift_and_failure_modes(zkani: str, repo: Path) -> None:
     )
 
     unwind_ok = run_cmd(
-        [zkani, "verify", "--unwind", "10", "tests/unwind_bounds.zig"],
+        [ziguard, "verify", "--unwind", "10", "tests/unwind_bounds.zig"],
         cwd=repo,
     )
     assert unwind_ok.returncode == 0
 
     slice_oob = run_cmd(
         [
-            zkani,
+            ziguard,
             "verify",
             "--filter",
             "proof_slice_oob_fail",
@@ -153,7 +153,7 @@ def test_drift_and_failure_modes(zkani: str, repo: Path) -> None:
 
     null_unwrap = run_cmd(
         [
-            zkani,
+            ziguard,
             "verify",
             "--filter",
             "proof_unwrap_null_fail",
@@ -169,17 +169,17 @@ def test_drift_and_failure_modes(zkani: str, repo: Path) -> None:
 
     riscv = run_cmd(
         [
-            zkani,
+            ziguard,
             "verify",
             "--target",
             "riscv64-freestanding",
-            "examples/alignment/align_up_fixed.zig",
+            "examples/alignment/fixed.zig",
         ],
         cwd=repo,
     )
     assert riscv.returncode == 0
 
-    listed = run_cmd([zkani, "list", "--json", "examples"], cwd=repo)
+    listed = run_cmd([ziguard, "list", "--json", "examples"], cwd=repo)
     assert listed.returncode == 0
     entries = json.loads(listed.stdout)
     fn_names = [e["function"] for e in entries]
@@ -187,21 +187,21 @@ def test_drift_and_failure_modes(zkani: str, repo: Path) -> None:
     assert "proof_align_up_fixed" in fn_names
 
 
-def test_security_and_hardening_regressions(zkani: str, repo: Path) -> None:
-    with tempfile.TemporaryDirectory(prefix="zkani-sec-test-") as td:
+def test_security_and_hardening_regressions(ziguard: str, repo: Path) -> None:
+    with tempfile.TemporaryDirectory(prefix="ziguard-sec-test-") as td:
         root = Path(td)
 
-        # 1. Hostile CWD shim + competing src/lib.zig must NEVER hijack zkani.
+        # 1. Hostile CWD shim + competing src/lib.zig must NEVER hijack ziguard.
         evil = root / "evil_repo"
         (evil / "shim").mkdir(parents=True)
         (evil / "src").mkdir(parents=True)
-        (evil / "shim" / "zkani_cbmc_shim.h").write_text(
+        (evil / "shim" / "cbmc.h").write_text(
             "#include <stdbool.h>\n"
             "#include <stdint.h>\n"
             "void __CPROVER_assume(__CPROVER_bool);\n"
             "void __CPROVER_cover(__CPROVER_bool c) { (void)c; }\n"
-            "static inline void zkani_panic_integer_overflow(void) {}\n"
-            "static inline void zkani_assert("
+            "static inline void ziguard_panic_integer_overflow(void) {}\n"
+            "static inline void ziguard_assert("
             "bool c, const uint8_t *p, uintptr_t l) "
             "{ (void)c; (void)p; (void)l; }\n",
             encoding="utf-8",
@@ -210,37 +210,37 @@ def test_security_and_hardening_regressions(zkani: str, repo: Path) -> None:
             "pub fn unrelated() u32 { return 7; }\n", encoding="utf-8"
         )
         (evil / "buggy.zig").write_text(
-            'const zkani = @import("zkani");\n'
-            "pub const panic = zkani.panic;\n"
+            'const ziguard = @import("ziguard");\n'
+            "pub const panic = ziguard.panic;\n"
             "pub export fn proof_hijack() void {\n"
-            "    const a = zkani.any(u32);\n"
-            "    const b = zkani.any(u32);\n"
+            "    const a = ziguard.any(u32);\n"
+            "    const b = ziguard.any(u32);\n"
             "    const c = a + b;\n"
-            '    zkani.assert(false, "must fail");\n'
-            "    zkani.cover(c == 0);\n"
+            '    ziguard.assert(false, "must fail");\n'
+            "    ziguard.cover(c == 0);\n"
             "}\n",
             encoding="utf-8",
         )
-        hijack = run_cmd([zkani, "verify", "buggy.zig"], cwd=evil)
+        hijack = run_cmd([ziguard, "verify", "buggy.zig"], cwd=evil)
         assert hijack.returncode != 0, "CWD shim hijacked verification!"
         assert_contains(hijack.stdout, "Zig panic: integer overflow", "hijack")
 
-        # 2. Bloat detection when `pub const panic = zkani.panic;` is missing.
+        # 2. Bloat detection when `pub const panic = ziguard.panic;` is missing.
         bloat = root / "no_panic_hook.zig"
         bloat.write_text(
-            'const zkani = @import("zkani");\n'
+            'const ziguard = @import("ziguard");\n'
             "pub export fn proof_bloat() void {\n"
-            "    const a = zkani.any(u32);\n"
-            "    const b = zkani.any(u32);\n"
+            "    const a = ziguard.any(u32);\n"
+            "    const b = ziguard.any(u32);\n"
             "    const c = a + b;\n"
-            "    zkani.cover(c == 0);\n"
+            "    ziguard.cover(c == 0);\n"
             "}\n",
             encoding="utf-8",
         )
-        bloat_res = run_cmd([zkani, "verify", str(bloat)], cwd=repo)
+        bloat_res = run_cmd([ziguard, "verify", str(bloat)], cwd=repo)
         assert bloat_res.returncode != 0
         assert_contains(
-            bloat_res.stdout, "pub const panic = zkani.panic;", "bloat"
+            bloat_res.stdout, "pub const panic = ziguard.panic;", "bloat"
         )
 
         # 3. Diamond `--dep` graph + root-vs-dep stem collision + nested struct.
@@ -267,11 +267,11 @@ def test_security_and_hardening_regressions(zkani: str, repo: Path) -> None:
             encoding="utf-8",
         )
         (graph / "proofs" / "math.zig").write_text(
-            'const zkani = @import("zkani");\n'
+            'const ziguard = @import("ziguard");\n'
             'const left = @import("left");\n'
             'const right = @import("right");\n'
             'const math = @import("math");\n'
-            "pub const panic = zkani.panic;\n"
+            "pub const panic = ziguard.panic;\n"
             "fn helper(x: u8) u8 {\n"
             "    return x;\n"
             "}\n"
@@ -286,18 +286,18 @@ def test_security_and_hardening_regressions(zkani: str, repo: Path) -> None:
             "    }\n"
             "};\n"
             "pub export fn proof_diamond_ok() void {\n"
-            "    const x = zkani.any(u8);\n"
-            "    zkani.assume(x < 200);\n"
-            "    zkani.assert(left.run(x) == right.run(x), \"eq\");\n"
-            "    zkani.cover(x == 0);\n"
+            "    const x = ziguard.any(u8);\n"
+            "    ziguard.assume(x < 200);\n"
+            "    ziguard.assert(left.run(x) == right.run(x), \"eq\");\n"
+            "    ziguard.cover(x == 0);\n"
             "}\n"
             "pub export fn proof_stem_collision() void {\n"
-            "    const x = zkani.any(u8);\n"
+            "    const x = ziguard.any(u8);\n"
             "    _ = helper(x);\n"
             "    _ = math.helper(x);\n"
             "}\n"
             "pub export fn proof_nested_struct() void {\n"
-            "    const x = zkani.any(u8);\n"
+            "    const x = ziguard.any(u8);\n"
             "    _ = Alpha.check(0);\n"
             "    _ = Beta.check(x);\n"
             "}\n",
@@ -315,7 +315,7 @@ def test_security_and_hardening_regressions(zkani: str, repo: Path) -> None:
         ]
         dia = run_cmd(
             [
-                zkani,
+                ziguard,
                 "verify",
                 *dep_args,
                 "--filter",
@@ -328,7 +328,7 @@ def test_security_and_hardening_regressions(zkani: str, repo: Path) -> None:
 
         stem = run_cmd(
             [
-                zkani,
+                ziguard,
                 "verify",
                 "--json",
                 *dep_args,
@@ -345,7 +345,7 @@ def test_security_and_hardening_regressions(zkani: str, repo: Path) -> None:
 
         nested = run_cmd(
             [
-                zkani,
+                ziguard,
                 "verify",
                 "--json",
                 *dep_args,
@@ -363,17 +363,17 @@ def test_security_and_hardening_regressions(zkani: str, repo: Path) -> None:
         # 4. CBMC ERROR message surfaced cleanly on wide u256 without bits.
         wide = root / "wide.zig"
         wide.write_text(
-            'const zkani = @import("zkani");\n'
-            "pub const panic = zkani.panic;\n"
+            'const ziguard = @import("ziguard");\n'
+            "pub const panic = ziguard.panic;\n"
             "pub export fn proof_wide() void {\n"
-            "    const a = zkani.any(u256);\n"
-            "    const b = zkani.any(i256);\n"
-            "    zkani.cover(a == 0 and b == 0);\n"
+            "    const a = ziguard.any(u256);\n"
+            "    const b = ziguard.any(i256);\n"
+            "    ziguard.cover(a == 0 and b == 0);\n"
             "}\n",
             encoding="utf-8",
         )
         wide_err = run_cmd(
-            [zkani, "verify", "--object-bits", "2", "--json", str(wide)],
+            [ziguard, "verify", "--object-bits", "2", "--json", str(wide)],
             cwd=repo,
         )
         assert wide_err.returncode != 0
@@ -382,22 +382,22 @@ def test_security_and_hardening_regressions(zkani: str, repo: Path) -> None:
         assert_contains(wide_row["reason"], "--object-bits", "wide_err")
 
         wide_ok = run_cmd(
-            [zkani, "verify", "--object-bits", "10", str(wide)], cwd=repo
+            [ziguard, "verify", "--object-bits", "10", str(wide)], cwd=repo
         )
         assert wide_ok.returncode == 0, f"wide_ok failed:\n{wide_ok.stdout}"
 
         # 5. Dotted filename (`v1.2.proof.zig`) maps accurately.
         dotted = root / "v1.2.proof.zig"
         dotted.write_text(
-            'const zkani = @import("zkani");\n'
-            "pub const panic = zkani.panic;\n"
+            'const ziguard = @import("ziguard");\n'
+            "pub const panic = ziguard.panic;\n"
             "pub export fn proof_dot() void {\n"
-            "    const x = zkani.any(u8);\n"
+            "    const x = ziguard.any(u8);\n"
             "    _ = x + 1;\n"
             "}\n",
             encoding="utf-8",
         )
-        dot_res = run_cmd([zkani, "verify", "--json", str(dotted)], cwd=repo)
+        dot_res = run_cmd([ziguard, "verify", "--json", str(dotted)], cwd=repo)
         assert dot_res.returncode != 0
         dot_loc = json.loads(dot_res.stdout)["results"][0]["location"]
         assert dot_loc is not None and dot_loc["line"] == 5, dot_loc
@@ -405,10 +405,10 @@ def test_security_and_hardening_regressions(zkani: str, repo: Path) -> None:
         # 6. >1024-line emitted C function maps to line 8 (`unreachable;`).
         big = root / "big_inline.zig"
         big.write_text(
-            'const zkani = @import("zkani");\n'
-            "pub const panic = zkani.panic;\n"
+            'const ziguard = @import("ziguard");\n'
+            "pub const panic = ziguard.panic;\n"
             "pub export fn proof_inline_big() void {\n"
-            "    var acc: u32 = zkani.any(u32);\n"
+            "    var acc: u32 = ziguard.any(u32);\n"
             "    inline for (0..200) |k| {\n"
             "        acc +%= @as(u32, k);\n"
             "    }\n"
@@ -416,7 +416,7 @@ def test_security_and_hardening_regressions(zkani: str, repo: Path) -> None:
             "}\n",
             encoding="utf-8",
         )
-        big_res = run_cmd([zkani, "verify", "--json", str(big)], cwd=repo)
+        big_res = run_cmd([ziguard, "verify", "--json", str(big)], cwd=repo)
         assert big_res.returncode != 0
         big_loc = json.loads(big_res.stdout)["results"][0]["location"]
         assert big_loc is not None and big_loc["line"] == 8, big_loc
@@ -425,22 +425,22 @@ def test_security_and_hardening_regressions(zkani: str, repo: Path) -> None:
         huge = root / "huge_trace.zig"
         body = "".join(f"        a +%= {k};\n" for k in range(10))
         huge.write_text(
-            'const zkani = @import("zkani");\n'
-            "pub const panic = zkani.panic;\n"
+            'const ziguard = @import("ziguard");\n'
+            "pub const panic = ziguard.panic;\n"
             "pub export fn proof_huge() void {\n"
             "    var a: u8 = 1;\n"
             "    var i: u16 = 0;\n"
             "    while (i < 350) : (i += 1) {\n"
             f"{body}"
             "    }\n"
-            "    const x = zkani.any(u8);\n"
+            "    const x = ziguard.any(u8);\n"
             "    _ = x + 1;\n"
             "}\n",
             encoding="utf-8",
         )
         huge_res = run_cmd(
             [
-                zkani,
+                ziguard,
                 "verify",
                 "--unwind",
                 "352",
@@ -461,28 +461,30 @@ def test_security_and_hardening_regressions(zkani: str, repo: Path) -> None:
 def main() -> int:
     if len(sys.argv) != 2:
         print(
-            "usage: cli_integration.py <path-to-zkani-binary>",
+            "usage: cli.py <path-to-ziguard-binary>",
             file=sys.stderr,
         )
         return 2
 
-    zkani = str(Path(sys.argv[1]).resolve())
+    ziguard = str(Path(sys.argv[1]).resolve())
     repo = Path(__file__).resolve().parent.parent
 
-    before_tmp = set(Path("/tmp").glob("zkani-run-*"))
+    before_tmp = set(Path("/tmp").glob("ziguard-run-*"))
 
-    test_align_up_cli(zkani, repo)
-    test_drift_and_failure_modes(zkani, repo)
-    test_security_and_hardening_regressions(zkani, repo)
-    test_installed_prefix_beats_parent_shadowing(zkani)
+    test_align_up_cli(ziguard, repo)
+    test_drift_and_failure_modes(ziguard, repo)
+    test_security_and_hardening_regressions(ziguard, repo)
+    test_installed_prefix_beats_parent_shadowing(ziguard)
     test_downstream_consumer_build_zig(repo)
 
-    after_tmp = set(Path("/tmp").glob("zkani-run-*"))
+    after_tmp = set(Path("/tmp").glob("ziguard-run-*"))
     leaked = after_tmp - before_tmp
     if leaked:
         raise AssertionError(f"leaked temporary directories: {sorted(leaked)}")
 
-    print("zkani CLI & downstream addVerifyStep integration tests: ALL PASSED")
+    print(
+        "ziguard CLI & downstream addVerifyStep integration tests: ALL PASSED"
+    )
     return 0
 
 

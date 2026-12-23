@@ -1,7 +1,7 @@
-//! Pure verification and coverage verdict classifier for zkani.
+//! Pure verification and coverage verdict classifier for ziguard.
 //!
 //! Centralizes the anti-drift soundness rules shared by `pipeline.zig` and
-//! `pipeline/cover.zig` so `proofs/verdict_soundness_proof.zig` can formally
+//! `pipeline/cover.zig` so `proofs/verdict.zig` can formally
 //! verify the exact production verdict logic with zero duplication.
 
 const std = @import("std");

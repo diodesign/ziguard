@@ -174,7 +174,7 @@ pub fn isUserTraceFrame(
             std.fs.path.basename(c_path),
         );
     if (!same_c) return false;
-    if (std.mem.startsWith(u8, function, "zkani_")) return false;
+    if (std.mem.startsWith(u8, function, "ziguard_")) return false;
     if (std.mem.startsWith(u8, function, "lib_panic_")) return false;
     if (std.mem.startsWith(u8, function, "lib_any")) return false;
     if (std.mem.startsWith(u8, function, "zig_")) return false;

@@ -3,8 +3,8 @@
 zig-cache/
 zig-out/
 
-# zkani / CBMC generated intermediates
-.zkani-cache/
+# ziguard / CBMC generated intermediates
+.ziguard-cache/
 *.goto
 *.smt2
 *.cnf
@@ -16,6 +16,10 @@ cbmc-trace*.json
 *.a
 *.so
 *.elf
+
+# Python bytecode cache
+__pycache__/
+*.pyc
 
 # Editors and OS
 *~

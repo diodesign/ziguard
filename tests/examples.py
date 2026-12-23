@@ -2,7 +2,7 @@
 """End-to-end integration tests covering every example in `examples/`.
 
 Verifies:
-- `zkani list --json examples` discovers every tour and showcase proof harness.
+- `ziguard list --json examples` discovers every tour and showcase harness.
 - Every must-pass tour example passes (exit 0, 100% cover, valid `--json`).
 - Every must-fail tour example fails loudly (exit 1) with its exact expected
   reason, mapped `.zig:line:col`, and concrete counterexample where applicable.
@@ -11,9 +11,9 @@ Verifies:
 - Standalone `examples/showcase/` builds, runs, passes `zig build test`, and
   passes `zig build verify` (both host and `riscv64-freestanding`) using an
   ephemeral cache/prefix so the repository tree stays clean, and
-  `examples/showcase/proofs/verify_buggy_demo.zig` fails with a mapped
+  `examples/showcase/proofs/buggy_demo.zig` fails with a mapped
   counterexample.
-- Zero `/tmp/zkani-run-*` temporary directories leak.
+- Zero `/tmp/ziguard-run-*` temporary directories leak.
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from consumer_integration import assert_contains, run_cmd
+from consumer import assert_contains, run_cmd
 
 EXPECTED_HARNESSES = {
     "proof_align_up_buggy",
@@ -42,13 +42,13 @@ EXPECTED_HARNESSES = {
 
 
 def assert_verify_pass_json(
-    zkani: str,
+    ziguard: str,
     repo: Path,
     extra_args: list[str],
     expected_cover: int,
     ctx: str,
 ) -> None:
-    res = run_cmd([zkani, "verify", "--json", *extra_args], cwd=repo)
+    res = run_cmd([ziguard, "verify", "--json", *extra_args], cwd=repo)
     if res.returncode != 0:
         raise AssertionError(
             f"[{ctx}] expected exit 0, got {res.returncode}:\n"
@@ -64,11 +64,11 @@ def assert_verify_pass_json(
         assert cov["covered"] == cov["total"], (ctx, row)
 
 
-def test_list_all_examples(zkani: str, repo: Path) -> None:
-    listed = run_cmd([zkani, "list", "--json", "examples"], cwd=repo)
+def test_list_all_examples(ziguard: str, repo: Path) -> None:
+    listed = run_cmd([ziguard, "list", "--json", "examples"], cwd=repo)
     if listed.returncode != 0:
         raise AssertionError(
-            f"zkani list examples failed:\n{listed.stdout}{listed.stderr}"
+            f"ziguard list examples failed:\n{listed.stdout}{listed.stderr}"
         )
     entries = json.loads(listed.stdout)
     discovered = {e["function"] for e in entries}
@@ -79,44 +79,44 @@ def test_list_all_examples(zkani: str, repo: Path) -> None:
         )
 
 
-def test_must_pass_examples(zkani: str, repo: Path) -> None:
+def test_must_pass_examples(ziguard: str, repo: Path) -> None:
     assert_verify_pass_json(
-        zkani,
+        ziguard,
         repo,
-        ["examples/alignment/align_up_fixed.zig"],
+        ["examples/alignment/fixed.zig"],
         3,
         "align_up_fixed",
     )
     assert_verify_pass_json(
-        zkani,
+        ziguard,
         repo,
-        ["examples/safety/bounds_and_panics.zig"],
+        ["examples/safety/checked.zig"],
         6,
         "bounds_and_panics",
     )
     assert_verify_pass_json(
-        zkani,
+        ziguard,
         repo,
         ["--unwind", "10", "examples/loops/ring_buffer.zig"],
         4,
         "ring_buffer_unwind_10",
     )
     assert_verify_pass_json(
-        zkani,
+        ziguard,
         repo,
-        ["examples/reachability/reachable_branches.zig"],
+        ["examples/reachability/branches.zig"],
         6,
         "reachable_branches",
     )
     assert_verify_pass_json(
-        zkani,
+        ziguard,
         repo,
         ["examples/structures/page_entry.zig"],
         8,
         "page_entry_host",
     )
     assert_verify_pass_json(
-        zkani,
+        ziguard,
         repo,
         [
             "--target",
@@ -128,10 +128,10 @@ def test_must_pass_examples(zkani: str, repo: Path) -> None:
     )
 
 
-def test_must_fail_examples(zkani: str, repo: Path) -> None:
+def test_must_fail_examples(ziguard: str, repo: Path) -> None:
     # 1. Integer overflow with concrete addr/alignment counterexample.
     ov = run_cmd(
-        [zkani, "verify", "--json", "examples/alignment/align_up_buggy.zig"],
+        [ziguard, "verify", "--json", "examples/alignment/buggy.zig"],
         cwd=repo,
     )
     assert ov.returncode == 1
@@ -140,14 +140,14 @@ def test_must_fail_examples(zkani: str, repo: Path) -> None:
     assert_contains(
         ov_row["reason"], "Zig panic: integer overflow", "align_up_buggy"
     )
-    assert ov_row["location"]["file"] == "examples/alignment/align_up_buggy.zig"
+    assert ov_row["location"]["file"] == "examples/alignment/buggy.zig"
     assert ov_row["location"]["line"] == 15
     ov_vars = {v["name"] for v in ov_row["counterexample"]}
     assert "addr" in ov_vars and "alignment" in ov_vars, ov_vars
 
-    # 2. Off-by-one slice bounds panic caught by zkani.panic.outOfBounds.
+    # 2. Off-by-one slice bounds panic caught by ziguard.panic.outOfBounds.
     oob = run_cmd(
-        [zkani, "verify", "--json", "examples/safety/bounds_buggy.zig"],
+        [ziguard, "verify", "--json", "examples/safety/buggy.zig"],
         cwd=repo,
     )
     assert oob.returncode == 1
@@ -156,7 +156,7 @@ def test_must_fail_examples(zkani: str, repo: Path) -> None:
     assert_contains(
         oob_row["reason"], "Zig panic: index out of bounds", "bounds_buggy"
     )
-    assert oob_row["location"]["file"] == "examples/safety/bounds_buggy.zig"
+    assert oob_row["location"]["file"] == "examples/safety/buggy.zig"
     assert oob_row["location"]["line"] == 15
     oob_vars = {v["name"] for v in oob_row["counterexample"]}
     assert "used" in oob_vars, oob_vars
@@ -164,7 +164,7 @@ def test_must_fail_examples(zkani: str, repo: Path) -> None:
     # 3. Insufficient loop unwind bound triggers CBMC unwinding assertion.
     unw = run_cmd(
         [
-            zkani,
+            ziguard,
             "verify",
             "--json",
             "--unwind",
@@ -184,10 +184,10 @@ def test_must_fail_examples(zkani: str, repo: Path) -> None:
     # 4. Contradictory assume caught loudly as unreachable cover goals.
     vac = run_cmd(
         [
-            zkani,
+            ziguard,
             "verify",
             "--json",
-            "examples/reachability/vacuous_buggy.zig",
+            "examples/reachability/vacuous.zig",
         ],
         cwd=repo,
     )
@@ -198,14 +198,14 @@ def test_must_fail_examples(zkani: str, repo: Path) -> None:
         vac_row["reason"], "unreachable cover goals", "vacuous_buggy"
     )
     assert any(
-        "examples/reachability/vacuous_buggy.zig:20:" in g
+        "examples/reachability/vacuous.zig:20:" in g
         for g in vac_row["cover"]["unsatisfied"]
     ), vac_row
 
 
-def test_standalone_showcase(zkani: str, repo: Path) -> None:
+def test_standalone_showcase(ziguard: str, repo: Path) -> None:
     showcase_dir = repo / "examples" / "showcase"
-    with tempfile.TemporaryDirectory(prefix="zkani-showcase-e2e-") as td:
+    with tempfile.TemporaryDirectory(prefix="ziguard-showcase-e2e-") as td:
         tmp = Path(td)
         cache_args = [
             "--cache-dir",
@@ -237,79 +237,81 @@ def test_standalone_showcase(zkani: str, repo: Path) -> None:
 
     buggy_demo = run_cmd(
         [
-            zkani,
+            ziguard,
             "verify",
             "--json",
             "--dep",
             "range_alloc=examples/showcase/src/range_alloc.zig",
-            "examples/showcase/proofs/verify_buggy_demo.zig",
+            "examples/showcase/proofs/buggy_demo.zig",
         ],
         cwd=repo,
     )
     assert buggy_demo.returncode == 1
     row = json.loads(buggy_demo.stdout)["results"][0]
     assert row["status"] == "fail", row
-    assert_contains(row["reason"], "zkani.assert failed", "showcase_buggy")
+    assert_contains(row["reason"], "ziguard.assert failed", "showcase_buggy")
     assert (
         row["location"]["file"]
-        == "examples/showcase/proofs/verify_buggy_demo.zig"
+        == "examples/showcase/proofs/buggy_demo.zig"
     )
     assert row["location"]["line"] == 26
     cex_vars = {v["name"] for v in row["counterexample"]}
     assert "region" in cex_vars and "offset" in cex_vars, cex_vars
 
 
-def test_bloat_lexer_bypass_regression(zkani: str, repo: Path) -> None:
+def test_bloat_lexer_bypass_regression(ziguard: str, repo: Path) -> None:
     """Quotes inside emitted C comments/chars must never hide panic bloat."""
-    with tempfile.TemporaryDirectory(prefix="zkani-bloat-lex-") as td:
+    with tempfile.TemporaryDirectory(prefix="ziguard-bloat-lex-") as td:
         src = Path(td) / "quoted_ident_bloat.zig"
         src.write_text(
-            'const zkani = @import("zkani");\n'
+            'const ziguard = @import("ziguard");\n'
             'pub const @"weird\\"Type" = struct { x: u32 };\n'
             "pub export fn proof_quote_bloat() void {\n"
-            '    const s: @"weird\\"Type" = .{ .x = zkani.any(u32) };\n'
+            '    const s: @"weird\\"Type" = .{ .x = ziguard.any(u32) };\n'
             "    const y = s.x + 1;\n"
-            "    zkani.cover(y == 1);\n"
+            "    ziguard.cover(y == 1);\n"
             "}\n",
             encoding="utf-8",
         )
         res = run_cmd(
-            [zkani, "verify", "--json", "--timeout", "15", str(src)],
+            [ziguard, "verify", "--json", "--timeout", "15", str(src)],
             cwd=repo,
         )
         assert res.returncode == 1, (res.returncode, res.stdout, res.stderr)
         row = json.loads(res.stdout)["results"][0]
         assert row["status"] == "bloat_error", row
         assert_contains(
-            row["reason"], "pub const panic = zkani.panic;", "bloat_lexer"
+            row["reason"], "pub const panic = ziguard.panic;", "bloat_lexer"
         )
 
 
 def main() -> int:
     if len(sys.argv) != 2:
         print(
-            "usage: examples_integration.py <path-to-zkani-binary>",
+            "usage: examples.py <path-to-ziguard-binary>",
             file=sys.stderr,
         )
         return 2
 
-    zkani = str(Path(sys.argv[1]).resolve())
+    ziguard = str(Path(sys.argv[1]).resolve())
     repo = Path(__file__).resolve().parent.parent
 
-    before_tmp = set(Path("/tmp").glob("zkani-run-*"))
+    before_tmp = set(Path("/tmp").glob("ziguard-run-*"))
 
-    test_list_all_examples(zkani, repo)
-    test_must_pass_examples(zkani, repo)
-    test_must_fail_examples(zkani, repo)
-    test_standalone_showcase(zkani, repo)
-    test_bloat_lexer_bypass_regression(zkani, repo)
+    test_list_all_examples(ziguard, repo)
+    test_must_pass_examples(ziguard, repo)
+    test_must_fail_examples(ziguard, repo)
+    test_standalone_showcase(ziguard, repo)
+    test_bloat_lexer_bypass_regression(ziguard, repo)
 
-    after_tmp = set(Path("/tmp").glob("zkani-run-*"))
+    after_tmp = set(Path("/tmp").glob("ziguard-run-*"))
     leaked = after_tmp - before_tmp
     if leaked:
         raise AssertionError(f"leaked temporary directories: {sorted(leaked)}")
 
-    print("zkani examples & standalone showcase integration tests: ALL PASSED")
+    print(
+        "ziguard examples & standalone showcase integration tests: ALL PASSED"
+    )
     return 0
 
 

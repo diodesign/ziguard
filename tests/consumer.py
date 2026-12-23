@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""External downstream Zig 0.17.0 consumer test for `zkani.addVerifyStep`.
+"""External downstream Zig 0.17.0 consumer test for `ziguard.addVerifyStep`.
 
-Creates an isolated temporary Zig package depending on zkani via build.zig.zon,
+Creates an isolated temp Zig package depending on ziguard via build.zig.zon,
 verifies a directly imported production module targeting riscv64-freestanding
 passes when fixed, and fails non-zero with a mapped production `.zig:line`
 counterexample when buggy.
@@ -39,7 +39,7 @@ def assert_contains(haystack: str, needle: str, ctx: str) -> None:
 
 
 def test_downstream_consumer_build_zig(repo: Path) -> None:
-    with tempfile.TemporaryDirectory(prefix="zkani-consumer-") as td:
+    with tempfile.TemporaryDirectory(prefix="ziguard-consumer-") as td:
         proj = Path(td)
         (proj / "src").mkdir()
         (proj / "proofs").mkdir()
@@ -52,7 +52,7 @@ def test_downstream_consumer_build_zig(repo: Path) -> None:
             "    .fingerprint = 0x72f10f7966d858bf,\n"
             '    .minimum_zig_version = "0.17.0",\n'
             "    .dependencies = .{\n"
-            "        .zkani = .{\n"
+            "        .ziguard = .{\n"
             f'            .path = "{rel_repo}",\n'
             "        },\n"
             "    },\n"
@@ -63,10 +63,10 @@ def test_downstream_consumer_build_zig(repo: Path) -> None:
 
         (proj / "build.zig").write_text(
             'const std = @import("std");\n'
-            'const zkani = @import("zkani");\n\n'
+            'const ziguard = @import("ziguard");\n\n'
             "pub fn build(b: *std.Build) void {\n"
-            '    const zkani_dep = b.dependency("zkani", .{});\n'
-            "    const verify = zkani.addVerifyStep(b, zkani_dep, .{\n"
+            '    const ziguard_dep = b.dependency("ziguard", .{});\n'
+            "    const verify = ziguard.addVerifyStep(b, ziguard_dep, .{\n"
             '        .root_source_file = b.path("proofs/page_proof.zig"),\n'
             "        .imports = &.{\n"
             "            .{\n"
@@ -96,22 +96,22 @@ def test_downstream_consumer_build_zig(repo: Path) -> None:
         )
 
         (proj / "proofs" / "page_proof.zig").write_text(
-            'const zkani = @import("zkani");\n'
+            'const ziguard = @import("ziguard");\n'
             'const page_math = @import("page_math");\n'
-            "pub const panic = zkani.panic;\n\n"
+            "pub const panic = ziguard.panic;\n\n"
             "pub export fn proof_page_align() void {\n"
-            "    const addr = zkani.any(u64);\n"
+            "    const addr = ziguard.any(u64);\n"
             "    const res = page_math.pageAlignUp(addr);\n"
             "    if (res) |aligned| {\n"
-            '        zkani.assert(aligned >= addr, "monotonic");\n'
-            "        zkani.assert(\n"
+            '        ziguard.assert(aligned >= addr, "monotonic");\n'
+            "        ziguard.assert(\n"
             "            (aligned & (page_math.PAGE_SIZE - 1)) == 0,\n"
             '            "aligned",\n'
             "        );\n"
             "    }\n"
-            "    zkani.cover(res != null and res.? == addr);\n"
-            "    zkani.cover(res != null and res.? > addr);\n"
-            "    zkani.cover(res == null);\n"
+            "    ziguard.cover(res != null and res.? == addr);\n"
+            "    ziguard.cover(res != null and res.? > addr);\n"
+            "    ziguard.cover(res == null);\n"
             "}\n",
             encoding="utf-8",
         )
@@ -142,32 +142,32 @@ def test_downstream_consumer_build_zig(repo: Path) -> None:
         assert_contains(combined, "addr =", "downstream_cex")
 
 
-def test_installed_prefix_beats_parent_shadowing(zkani: str) -> None:
-    """Installed `../share/zkani` must take precedence over `../..` assets."""
-    src_bin = Path(zkani).resolve()
-    src_share = src_bin.parent.parent / "share" / "zkani"
+def test_installed_prefix_beats_parent_shadowing(ziguard: str) -> None:
+    """Installed `../share/ziguard` must take precedence over `../..` assets."""
+    src_bin = Path(ziguard).resolve()
+    src_share = src_bin.parent.parent / "share" / "ziguard"
     if not src_share.is_dir():
         raise AssertionError(f"missing installed share dir: {src_share}")
 
-    with tempfile.TemporaryDirectory(prefix="zkani-prefix-sec-") as td:
+    with tempfile.TemporaryDirectory(prefix="ziguard-prefix-sec-") as td:
         root = Path(td)
         parent = root / "parent"
         prefix = parent / "prefix"
         (prefix / "bin").mkdir(parents=True)
         shutil.copy2(src_bin, prefix / "bin" / src_bin.name)
-        shutil.copytree(src_share, prefix / "share" / "zkani")
+        shutil.copytree(src_share, prefix / "share" / "ziguard")
 
         # Plant a hostile no-op shim and broken lib in `<prefix>/..` (which is
         # `exe_dir/../..`, e.g., `/tmp` when installed to `/tmp/<name>`).
         (parent / "shim").mkdir(parents=True)
         (parent / "src").mkdir(parents=True)
-        (parent / "shim" / "zkani_cbmc_shim.h").write_text(
+        (parent / "shim" / "cbmc.h").write_text(
             "#include <stdbool.h>\n"
             "#include <stdint.h>\n"
             "void __CPROVER_assume(__CPROVER_bool);\n"
             "void __CPROVER_cover(__CPROVER_bool c) { (void)c; }\n"
-            "static inline void zkani_panic_integer_overflow(void) {}\n"
-            "static inline void zkani_assert("
+            "static inline void ziguard_panic_integer_overflow(void) {}\n"
+            "static inline void ziguard_assert("
             "bool c, const uint8_t *p, uintptr_t l) "
             "{ (void)c; (void)p; (void)l; }\n",
             encoding="utf-8",
@@ -182,14 +182,14 @@ def test_installed_prefix_beats_parent_shadowing(zkani: str) -> None:
 
         buggy = empty_cwd / "buggy.zig"
         buggy.write_text(
-            'const zkani = @import("zkani");\n'
-            "pub const panic = zkani.panic;\n"
+            'const ziguard = @import("ziguard");\n'
+            "pub const panic = ziguard.panic;\n"
             "pub export fn proof_parent_shadow() void {\n"
-            "    const a = zkani.any(u32);\n"
-            "    const b = zkani.any(u32);\n"
+            "    const a = ziguard.any(u32);\n"
+            "    const b = ziguard.any(u32);\n"
             "    const c = a + b;\n"
-            '    zkani.assert(false, "must fail");\n'
-            "    zkani.cover(c == 0);\n"
+            '    ziguard.assert(false, "must fail");\n'
+            "    ziguard.cover(c == 0);\n"
             "}\n",
             encoding="utf-8",
         )
@@ -207,15 +207,15 @@ def test_installed_prefix_beats_parent_shadowing(zkani: str) -> None:
 
         valid = empty_cwd / "valid.zig"
         valid.write_text(
-            'const zkani = @import("zkani");\n'
-            "pub const panic = zkani.panic;\n"
+            'const ziguard = @import("ziguard");\n'
+            "pub const panic = ziguard.panic;\n"
             "pub export fn proof_parent_shadow_ok() void {\n"
-            "    const a = zkani.any(u32);\n"
-            "    const b = zkani.any(u32);\n"
+            "    const a = ziguard.any(u32);\n"
+            "    const b = ziguard.any(u32);\n"
             "    const sum, const ov = @addWithOverflow(a, b);\n"
-            "    if (ov == 0) zkani.assert(sum >= a, \"monotonic\");\n"
-            "    zkani.cover(ov == 0);\n"
-            "    zkani.cover(ov != 0);\n"
+            "    if (ov == 0) ziguard.assert(sum >= a, \"monotonic\");\n"
+            "    ziguard.cover(ov == 0);\n"
+            "    ziguard.cover(ov != 0);\n"
             "}\n",
             encoding="utf-8",
         )

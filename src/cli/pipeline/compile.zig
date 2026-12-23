@@ -1,6 +1,6 @@
-//! Zig `-ofmt=c` and `goto-cc` compilation stage for the zkani pipeline.
+//! Zig `-ofmt=c` and `goto-cc` compilation stage for the ziguard pipeline.
 //!
-//! Resolves bundled toolchain assets relative to the `zkani` executable (never
+//! Resolves bundled toolchain assets relative to the `ziguard` binary (never
 //! letting untrusted CWD files shadow the shim or library), wires inter-module
 //! `--dep` graphs, detects hosted panic bloat, and lowers C to `.goto`.
 
@@ -28,12 +28,12 @@ const EXE_DIR_BUF_SIZE: usize = std.Io.Dir.max_path_bytes;
 pub const ResolvedPaths = struct {
     zig_lib: []u8,
     shim_path: []u8,
-    zkani_lib: []u8,
+    ziguard_lib: []u8,
 
     pub fn deinit(self: *ResolvedPaths, gpa: Allocator) void {
         gpa.free(self.zig_lib);
         gpa.free(self.shim_path);
-        gpa.free(self.zkani_lib);
+        gpa.free(self.ziguard_lib);
     }
 };
 
@@ -75,19 +75,19 @@ pub fn resolveToolPaths(
     const shim_path = if (cfg.shim_path) |p|
         try gpa.dupe(u8, p)
     else
-        try findBundledAsset(gpa, io, "shim/zkani_cbmc_shim.h");
+        try findBundledAsset(gpa, io, "shim/cbmc.h");
     errdefer gpa.free(shim_path);
 
-    const zkani_lib = if (cfg.zkani_lib) |p|
+    const ziguard_lib = if (cfg.ziguard_lib) |p|
         try gpa.dupe(u8, p)
     else
         try findBundledAsset(gpa, io, "src/lib.zig");
-    errdefer gpa.free(zkani_lib);
+    errdefer gpa.free(ziguard_lib);
 
     return .{
         .zig_lib = zig_lib,
         .shim_path = shim_path,
-        .zkani_lib = zkani_lib,
+        .ziguard_lib = ziguard_lib,
     };
 }
 
@@ -150,7 +150,7 @@ pub fn compileFileUnit(
     if (detectBloatSymbol(c_text)) |sym| {
         const msg = try gpa.print(
             "emitted C contains hosted panic bloat ('{s}'); add " ++
-                "'pub const panic = zkani.panic;' to {s}",
+                "'pub const panic = ziguard.panic;' to {s}",
             .{ sym, zig_file },
         );
         gpa.free(c_path);
@@ -224,8 +224,8 @@ fn runZigBuildC(
         try argv.appendSlice(gpa, &.{ "-target", t });
     }
 
-    // Root module imports `zkani` and every `--dep` module.
-    try argv.appendSlice(gpa, &.{ "--dep", "zkani" });
+    // Root module imports `ziguard` and every `--dep` module.
+    try argv.appendSlice(gpa, &.{ "--dep", "ziguard" });
     for (cfg.deps.items) |dep| {
         try argv.appendSlice(gpa, &.{ "--dep", dep.name });
     }
@@ -234,14 +234,14 @@ fn runZigBuildC(
         gpa,
         &owned,
         &argv,
-        "-Mzkani={s}",
-        .{paths.zkani_lib},
+        "-Mziguard={s}",
+        .{paths.ziguard_lib},
     );
 
-    // Each `--dep` module can also import `zkani` and sibling `--dep` modules
+    // Each `--dep` module can also import `ziguard` and sibling `--dep` modules
     // so diamond and multi-layer module graphs compile cleanly.
     for (cfg.deps.items, 0..) |dep, idx| {
-        try argv.appendSlice(gpa, &.{ "--dep", "zkani" });
+        try argv.appendSlice(gpa, &.{ "--dep", "ziguard" });
         for (cfg.deps.items, 0..) |other, other_idx| {
             if (other_idx == idx) continue;
             try argv.appendSlice(gpa, &.{ "--dep", other.name });
@@ -327,11 +327,11 @@ fn discoverZigLibDir(gpa: Allocator, io: Io) ![]u8 {
     return try gpa.dupe(u8, found);
 }
 
-/// Resolves bundled assets strictly from the `zkani` executable's install
+/// Resolves bundled assets strictly from the `ziguard` executable's install
 /// layout so untrusted files in the current working directory or shared parent
 /// directories (such as `/tmp` or `$HOME` when installed under `/tmp/<name>`
-/// or `~/.local`) can never shadow `shim/zkani_cbmc_shim.h` or `src/lib.zig`.
-/// Checks installed `../share/zkani/` before uninstalled build-tree fallbacks.
+/// or `~/.local`) can never shadow `shim/cbmc.h` or `src/lib.zig`.
+/// Checks installed `../share/ziguard/` before build-tree fallbacks.
 fn findBundledAsset(gpa: Allocator, io: Io, rel: []const u8) ![]u8 {
     var exe_buf: [EXE_DIR_BUF_SIZE]u8 = undefined;
     const exe_len = std.process.executableDirPath(io, &exe_buf) catch
@@ -340,7 +340,7 @@ fn findBundledAsset(gpa: Allocator, io: Io, rel: []const u8) ![]u8 {
     const exe_dir = exe_buf[0..exe_len];
 
     const candidates = [_][]const []const u8{
-        &.{ exe_dir, "..", "share", "zkani", rel },
+        &.{ exe_dir, "..", "share", "ziguard", rel },
         &.{ exe_dir, "..", "..", rel },
         &.{ exe_dir, "..", "..", "..", rel },
     };

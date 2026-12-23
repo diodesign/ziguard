@@ -1,12 +1,12 @@
-//! Example: Zig runtime safety checks proved panic-free by `zkani.panic`.
+//! Example: Zig runtime safety checks proved panic-free by `ziguard.panic`.
 //!
 //! Demonstrates checked slice parsing, division-by-zero prevention, guarded
 //! optional unwrapping, and proven-unreachable branch elimination with full
-//! `zkani.cover` reachability across every branch.
+//! `ziguard.cover` reachability across every branch.
 
-const zkani = @import("zkani");
+const ziguard = @import("ziguard");
 
-pub const panic = zkani.panic;
+pub const panic = ziguard.panic;
 
 const HEADER_BYTES: usize = 2;
 
@@ -45,43 +45,43 @@ pub fn priorityWeight(level: u2) u8 {
 }
 
 pub export fn proof_bounds_and_panics() void {
-    const raw = zkani.any([8]u8);
-    const offset = zkani.any(usize);
-    const fallback = zkani.any(u16);
-    const total = zkani.any(u32);
-    const count = zkani.any(u32);
-    const level = zkani.any(u2);
+    const raw = ziguard.any([8]u8);
+    const offset = ziguard.any(usize);
+    const fallback = ziguard.any(u16);
+    const total = ziguard.any(u32);
+    const count = ziguard.any(u32);
+    const level = ziguard.any(u2);
 
     const tag = parseHeaderTag(&raw, offset);
     if (tag) |t| {
-        zkani.assert(offset <= raw.len - HEADER_BYTES, "valid offset window");
+        ziguard.assert(offset <= raw.len - HEADER_BYTES, "valid offset window");
         const expected = (@as(u16, raw[offset]) << 8) |
             @as(u16, raw[offset + 1]);
-        zkani.assert(t == expected, "tag matches big-endian header bytes");
+        ziguard.assert(t == expected, "tag matches big-endian header bytes");
     }
 
     const resolved = unwrapOrDefault(tag, fallback);
     if (tag) |t| {
-        zkani.assert(resolved == t, "present tag returned verbatim");
+        ziguard.assert(resolved == t, "present tag returned verbatim");
     } else {
-        zkani.assert(resolved == fallback, "null tag returns fallback");
+        ziguard.assert(resolved == fallback, "null tag returns fallback");
     }
 
     const avg = safeAverage(total, count);
     if (avg) |q| {
-        zkani.assert(count > 0, "divisor is non-zero");
-        zkani.assert(q <= total, "quotient never exceeds dividend");
+        ziguard.assert(count > 0, "divisor is non-zero");
+        ziguard.assert(q <= total, "quotient never exceeds dividend");
     } else {
-        zkani.assert(count == 0, "null only when divisor is zero");
+        ziguard.assert(count == 0, "null only when divisor is zero");
     }
 
     const weight = priorityWeight(level);
-    zkani.assert(weight >= 1 and weight <= 8, "weight stays in 1..8");
+    ziguard.assert(weight >= 1 and weight <= 8, "weight stays in 1..8");
 
-    zkani.cover(tag != null);
-    zkani.cover(tag == null);
-    zkani.cover(avg != null);
-    zkani.cover(avg == null);
-    zkani.cover(weight == 1);
-    zkani.cover(weight == 8);
+    ziguard.cover(tag != null);
+    ziguard.cover(tag == null);
+    ziguard.cover(avg != null);
+    ziguard.cover(avg == null);
+    ziguard.cover(weight == 1);
+    ziguard.cover(weight == 8);
 }

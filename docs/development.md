@@ -1,12 +1,12 @@
-# zkani development and review standards
+# ziguard development and review standards
 
 This document defines the engineering, safety, security, and documentation
-standards for zkani. Every contribution to `src/`, `shim/`, `examples/`,
+standards for ziguard. Every contribution to `src/`, `shim/`, `examples/`,
 `proofs/`, `tests/`, `build.zig`, and `docs/` follows these rules.
 
 ## Priority hierarchy
 
-zkani prioritizes **Safety > Security > Soundness > Correctness >
+ziguard prioritizes **Safety > Security > Soundness > Correctness >
 Maintainability**. In a Bounded Model Checker (BMC), a silent false pass, an
 unverified code path, or an unchecked error is a P0 security defect.
 
@@ -85,7 +85,7 @@ unverified code path, or an unchecked error is a P0 security defect.
   loudly, failing whenever `totalGoals == 0` or `goalsCovered != totalGoals`
   while cover checking is enabled. Detect accidental hosted panic bloat
   (`debug_defaultPanic`, `Io_Threaded`, `Dwarf_`) and emit an actionable
-  diagnostic reminding users to add `pub const panic = zkani.panic;`.
+  diagnostic reminding users to add `pub const panic = ziguard.panic;`.
 - **Supply-chain and source hygiene**: Allow zero backdoors, zero hidden
   bypasses, zero outbound network calls, and zero hidden Unicode
   bidirectional control characters (`U+200B..U+200F`, `U+202A..U+202E`,
@@ -111,6 +111,6 @@ Run all gates before committing or merging changes:
    submodules): `zig build && zig build test --summary all`.
 3. Run the drift-prevention, CLI, and examples integration test suites:
    `zig build self-test`.
-4. Run tour examples and zkani self-verification proofs:
+4. Run tour examples and ziguard self-verification proofs:
    `zig build verify-examples`, `zig build verify-self`, and
    `zig build verify`.

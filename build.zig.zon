@@ -1,7 +1,7 @@
 .{
-    .name = .zkani,
+    .name = .ziguard,
     .version = "0.1.0",
-    .fingerprint = 0x1f6241b3b38fcc26,
+    .fingerprint = 0x93bfea5821295b64,
     .minimum_zig_version = "0.17.0",
     .dependencies = .{},
     .paths = .{

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""zkani drift-prevention self-test runner.
+"""ziguard drift-prevention self-test runner.
 
 Reads declarative test cases from tests/cases.json, compiles each harness via
 `zig build-obj -ofmt=c` -> `goto-cc -Wall -Wextra`, and runs `timeout 60 cbmc`
@@ -34,12 +34,12 @@ DEFAULT_VERIFY_FLAGS = (
 
 
 class SelfTestRunner:
-    """Executes declarative zkani self-tests inside an isolated temp dir."""
+    """Executes declarative ziguard self-tests inside an isolated temp dir."""
 
     def __init__(self, repo_root: Path, tmp_dir: Path) -> None:
         self.repo_root = repo_root
         self.tmp_dir = tmp_dir
-        self.shim_path = repo_root / "shim" / "zkani_cbmc_shim.h"
+        self.shim_path = repo_root / "shim" / "cbmc.h"
         self.lib_path = repo_root / "src" / "lib.zig"
         self.cache_dir = tmp_dir / "zig-cache"
         self.zig_lib_dir = discover_zig_lib_dir()
@@ -66,9 +66,9 @@ class SelfTestRunner:
             "--cache-dir",
             str(self.cache_dir),
             "--dep",
-            "zkani",
+            "ziguard",
             f"-Mroot={self.repo_root / rel_zig}",
-            f"-Mzkani={self.lib_path}",
+            f"-Mziguard={self.lib_path}",
             f"-femit-bin={out_c}",
         ]
         if target is not None:
@@ -402,7 +402,7 @@ def main() -> int:
     cases_path = repo_root / "tests" / "cases.json"
     cases = json.loads(cases_path.read_text(encoding="utf-8"))
 
-    with tempfile.TemporaryDirectory(prefix="zkani-selftest-") as tmp_str:
+    with tempfile.TemporaryDirectory(prefix="ziguard-selftest-") as tmp_str:
         runner = SelfTestRunner(repo_root, Path(tmp_str))
         for case in cases:
             runner.run_case(case)
@@ -411,7 +411,7 @@ def main() -> int:
         failed = len(runner.results) - passed
 
         print(
-            f"zkani self-test suite ({len(runner.results)} cases, "
+            f"ziguard self-test suite ({len(runner.results)} cases, "
             f"zig lib_dir={runner.zig_lib_dir}):"
         )
         for label, kind, ok, detail in runner.results:

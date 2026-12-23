@@ -1,23 +1,23 @@
 /*
- * zkani_cbmc_shim.h - Minimal, sound CBMC 6.8.0 compatibility shim for
+ * cbmc.h - Minimal, sound CBMC 6.8.0 compatibility shim for
  * Zig 0.17.0 C backend (`zig build-obj -ofmt=c`) output.
  *
- * Inject via `goto-cc -include shim/zkani_cbmc_shim.h -I <zig-lib-dir> ...`.
+ * Inject via `goto-cc -include shim/cbmc.h -I <zig-lib-dir> ...`.
  * CBMC 6.8.0's `cbmc --include` parser lacks an argument specifier, so pass
  * this header to `goto-cc -include`. Because `goto-cc` does not define
  * `__CPROVER__` during preprocessing, definitions below are intentionally not
  * gated on `#ifdef __CPROVER__`.
  *
- * Proof harnesses should declare `pub const panic = zkani.panic;` in their
+ * Proof harnesses should declare `pub const panic = ziguard.panic;` in their
  * root file so every Zig runtime safety check routes directly to a specific
- * `zkani_panic_*` CBMC assertion (`__CPROVER_assert(0, "Zig panic: ...")` +
+ * `ziguard_panic_*` CBMC assertion (`__CPROVER_assert(0, "Zig panic: ...")` +
  * `__CPROVER_assume(0)`) without pulling in hosted `std.debug.defaultPanic`.
  *
  * Every definition below addresses an observed CBMC 6.8.0 incompatibility with
  * Zig 0.17.0 `-ofmt=c` / `zig.h` output and never weakens any safety check.
  */
-#ifndef ZKANI_CBMC_SHIM_H
-#define ZKANI_CBMC_SHIM_H
+#ifndef ZIGUARD_CBMC_H
+#define ZIGUARD_CBMC_H
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -54,11 +54,11 @@ void __CPROVER_cover(__CPROVER_bool cond) { (void)cond; }
  *    an assertion + assume turns every reachable trap into an explicit CBMC
  *    failure without introducing a `do { ... } while (0)` loop.
  */
-static inline void zkani_trap(void) {
+static inline void ziguard_trap(void) {
     __CPROVER_assert(0, "Zig runtime safety check failed (zig_trap)");
     __CPROVER_assume(0);
 }
-#define __builtin_trap() zkani_trap()
+#define __builtin_trap() ziguard_trap()
 
 /*
  * 4. `zig_return_address()` (`zig.h` -> `__builtin_extract_return_addr(
@@ -70,77 +70,77 @@ static inline void zkani_trap(void) {
 #define __builtin_extract_return_addr(addr) (addr)
 
 /*
- * 5. `zkani.panic` Zig 0.17.0 runtime safety panic hooks:
- *    Each Zig safety check in `zkani.panic` routes directly to a dedicated
+ * 5. `ziguard.panic` Zig 0.17.0 runtime safety panic hooks:
+ *    Each Zig safety check in `ziguard.panic` routes directly to a dedicated
  *    `static inline` helper below that emits `__CPROVER_assert(0, msg)`
  *    followed by `__CPROVER_assume(0)`. Using `static inline` prevents
  *    duplicate-symbol link errors in multi-TU `goto-cc` builds while keeping
  *    zero warnings under `goto-cc -Wall -Wextra`.
  */
-#define ZKANI_DEFINE_PANIC(name, msg)         \
-    static inline void zkani_panic_##name(void) { \
+#define ZIGUARD_DEFINE_PANIC(name, msg)         \
+    static inline void ziguard_panic_##name(void) { \
         __CPROVER_assert(0, msg);             \
         __CPROVER_assume(0);                  \
     }
 
-ZKANI_DEFINE_PANIC(call, "Zig panic: @panic")
-ZKANI_DEFINE_PANIC(sentinel_mismatch, "Zig panic: sentinel mismatch")
-ZKANI_DEFINE_PANIC(unwrap_error, "Zig panic: unwrap error")
-ZKANI_DEFINE_PANIC(out_of_bounds, "Zig panic: index out of bounds")
-ZKANI_DEFINE_PANIC(
+ZIGUARD_DEFINE_PANIC(call, "Zig panic: @panic")
+ZIGUARD_DEFINE_PANIC(sentinel_mismatch, "Zig panic: sentinel mismatch")
+ZIGUARD_DEFINE_PANIC(unwrap_error, "Zig panic: unwrap error")
+ZIGUARD_DEFINE_PANIC(out_of_bounds, "Zig panic: index out of bounds")
+ZIGUARD_DEFINE_PANIC(
     start_greater_than_end,
     "Zig panic: start index is larger than end index")
-ZKANI_DEFINE_PANIC(
+ZIGUARD_DEFINE_PANIC(
     inactive_union_field,
     "Zig panic: access of inactive union field")
-ZKANI_DEFINE_PANIC(
+ZIGUARD_DEFINE_PANIC(
     slice_cast_len_remainder,
     "Zig panic: slice length does not divide evenly")
-ZKANI_DEFINE_PANIC(reached_unreachable, "Zig panic: reached unreachable")
-ZKANI_DEFINE_PANIC(unwrap_null, "Zig panic: unwrap null")
-ZKANI_DEFINE_PANIC(cast_to_null, "Zig panic: cast causes pointer to be null")
-ZKANI_DEFINE_PANIC(incorrect_alignment, "Zig panic: incorrect alignment")
-ZKANI_DEFINE_PANIC(invalid_error_code, "Zig panic: invalid error code")
-ZKANI_DEFINE_PANIC(unexpected_error_code, "Zig panic: unexpected error code")
-ZKANI_DEFINE_PANIC(integer_out_of_bounds, "Zig panic: integer out of bounds")
-ZKANI_DEFINE_PANIC(integer_overflow, "Zig panic: integer overflow")
-ZKANI_DEFINE_PANIC(shl_overflow, "Zig panic: left shift overflow")
-ZKANI_DEFINE_PANIC(shr_overflow, "Zig panic: right shift overflow")
-ZKANI_DEFINE_PANIC(divide_by_zero, "Zig panic: division by zero")
-ZKANI_DEFINE_PANIC(
+ZIGUARD_DEFINE_PANIC(reached_unreachable, "Zig panic: reached unreachable")
+ZIGUARD_DEFINE_PANIC(unwrap_null, "Zig panic: unwrap null")
+ZIGUARD_DEFINE_PANIC(cast_to_null, "Zig panic: cast causes pointer to be null")
+ZIGUARD_DEFINE_PANIC(incorrect_alignment, "Zig panic: incorrect alignment")
+ZIGUARD_DEFINE_PANIC(invalid_error_code, "Zig panic: invalid error code")
+ZIGUARD_DEFINE_PANIC(unexpected_error_code, "Zig panic: unexpected error code")
+ZIGUARD_DEFINE_PANIC(integer_out_of_bounds, "Zig panic: integer out of bounds")
+ZIGUARD_DEFINE_PANIC(integer_overflow, "Zig panic: integer overflow")
+ZIGUARD_DEFINE_PANIC(shl_overflow, "Zig panic: left shift overflow")
+ZIGUARD_DEFINE_PANIC(shr_overflow, "Zig panic: right shift overflow")
+ZIGUARD_DEFINE_PANIC(divide_by_zero, "Zig panic: division by zero")
+ZIGUARD_DEFINE_PANIC(
     exact_division_remainder,
     "Zig panic: exact division remainder")
-ZKANI_DEFINE_PANIC(
+ZIGUARD_DEFINE_PANIC(
     integer_part_out_of_bounds,
     "Zig panic: float to integer out of bounds")
-ZKANI_DEFINE_PANIC(corrupt_switch, "Zig panic: switch on corrupt value")
-ZKANI_DEFINE_PANIC(shift_rhs_too_big, "Zig panic: shift amount too large")
-ZKANI_DEFINE_PANIC(invalid_enum_value, "Zig panic: invalid enum value")
-ZKANI_DEFINE_PANIC(for_len_mismatch, "Zig panic: for loop length mismatch")
-ZKANI_DEFINE_PANIC(copy_len_mismatch, "Zig panic: copy length mismatch")
-ZKANI_DEFINE_PANIC(memcpy_alias, "Zig panic: @memcpy arguments alias")
-ZKANI_DEFINE_PANIC(noreturn_returned, "Zig panic: noreturn function returned")
-ZKANI_DEFINE_PANIC(
+ZIGUARD_DEFINE_PANIC(corrupt_switch, "Zig panic: switch on corrupt value")
+ZIGUARD_DEFINE_PANIC(shift_rhs_too_big, "Zig panic: shift amount too large")
+ZIGUARD_DEFINE_PANIC(invalid_enum_value, "Zig panic: invalid enum value")
+ZIGUARD_DEFINE_PANIC(for_len_mismatch, "Zig panic: for loop length mismatch")
+ZIGUARD_DEFINE_PANIC(copy_len_mismatch, "Zig panic: copy length mismatch")
+ZIGUARD_DEFINE_PANIC(memcpy_alias, "Zig panic: @memcpy arguments alias")
+ZIGUARD_DEFINE_PANIC(noreturn_returned, "Zig panic: noreturn function returned")
+ZIGUARD_DEFINE_PANIC(
     load_uninstantiable_type,
     "Zig panic: load uninstantiable type")
 
-#undef ZKANI_DEFINE_PANIC
+#undef ZIGUARD_DEFINE_PANIC
 
 /*
- * 6. `zkani.assert(cond, msg)` bridge:
+ * 6. `ziguard.assert(cond, msg)` bridge:
  *    Zig's C backend emits string literals as `static const struct` arrays and
  *    passes `((uint8_t const *)&__anon_N)` rather than a C string literal AST
  *    node, which aborts CBMC 6.8.0 (`get_string_constant: expected string
  *    constant`). This `static inline` wrapper invokes `__CPROVER_assert` with
  *    a C string literal and leaves `msg_ptr`/`msg_len` undereferenced.
  */
-static inline void zkani_assert(
+static inline void ziguard_assert(
     bool cond,
     const uint8_t *msg_ptr,
     uintptr_t msg_len) {
     (void)msg_ptr;
     (void)msg_len;
-    __CPROVER_assert(cond != 0, "zkani.assert failed");
+    __CPROVER_assert(cond != 0, "ziguard.assert failed");
 }
 
-#endif /* ZKANI_CBMC_SHIM_H */
+#endif /* ZIGUARD_CBMC_H */

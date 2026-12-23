@@ -2,9 +2,9 @@
 //! and non-exhaustive enums, backing-array slices, and NaN-safe IEEE-754 math.
 
 const std = @import("std");
-const zkani = @import("zkani");
+const ziguard = @import("ziguard");
 
-pub const panic = zkani.panic;
+pub const panic = ziguard.panic;
 
 pub const CacheMode = enum(u2) {
     uncached = 0,
@@ -93,54 +93,60 @@ pub fn clampRangeF64(x: f64, lo: f64, hi: f64) f64 {
 }
 
 pub export fn proof_page_entry_and_wire_types() void {
-    const entry = zkani.any(PageEntry);
+    const entry = ziguard.any(PageEntry);
     const raw = entry.toRaw();
     const roundtrip = PageEntry.fromRaw(raw);
 
-    zkani.assert(roundtrip.pfn == entry.pfn, "pfn survives bitcast roundtrip");
-    zkani.assert(
+    ziguard.assert(
+        roundtrip.pfn == entry.pfn,
+        "pfn survives bitcast roundtrip",
+    );
+    ziguard.assert(
         roundtrip.cache_mode == entry.cache_mode,
         "cache_mode survives bitcast roundtrip",
     );
     if (entry.isUserWritable()) {
-        zkani.assert(
+        ziguard.assert(
             (raw & 0x7) == 0x7,
             "present, writable, and user bits set low 3 bits",
         );
     }
 
-    const hdr = zkani.any(FrameHeader);
-    const payload = zkani.any([MAX_PAYLOAD_LEN]u8);
+    const hdr = ziguard.any(FrameHeader);
+    const payload = ziguard.any([MAX_PAYLOAD_LEN]u8);
     const csum = frameChecksum(hdr, &payload);
     const cls = packetClass(hdr.kind);
-    zkani.assert(cls <= 3, "packet class is always in 0..3");
+    ziguard.assert(cls <= 3, "packet class is always in 0..3");
     if (csum != null) {
-        zkani.assert(hdr.magic == FRAME_MAGIC, "checksum requires valid magic");
-        zkani.assert(
+        ziguard.assert(
+            hdr.magic == FRAME_MAGIC,
+            "checksum requires valid magic",
+        );
+        ziguard.assert(
             hdr.payload_len <= MAX_PAYLOAD_LEN,
             "checksum bounds payload length",
         );
     }
 
-    const sample_f32 = zkani.any(f32);
+    const sample_f32 = ziguard.any(f32);
     const unit = clampUnitF32(sample_f32);
-    zkani.assert(!std.math.isNan(unit), "clampUnitF32 never emits NaN");
-    zkani.assert(unit >= 0.0 and unit <= 1.0, "unit stays inside [0, 1]");
+    ziguard.assert(!std.math.isNan(unit), "clampUnitF32 never emits NaN");
+    ziguard.assert(unit >= 0.0 and unit <= 1.0, "unit stays inside [0, 1]");
 
-    const sample_f64 = zkani.any(f64);
+    const sample_f64 = ziguard.any(f64);
     const scaled = clampRangeF64(sample_f64, -10.0, 10.0);
-    zkani.assert(!std.math.isNan(scaled), "clampRangeF64 never emits NaN");
-    zkani.assert(
+    ziguard.assert(!std.math.isNan(scaled), "clampRangeF64 never emits NaN");
+    ziguard.assert(
         scaled >= -10.0 and scaled <= 10.0,
         "scaled stays inside [-10, 10]",
     );
 
-    zkani.cover(entry.isUserWritable());
-    zkani.cover(!entry.present);
-    zkani.cover(csum != null and cls == 0);
-    zkani.cover(csum != null and cls == 2);
-    zkani.cover(csum == null);
-    zkani.cover(std.math.isNan(sample_f32));
-    zkani.cover(unit > 0.0 and unit < 1.0);
-    zkani.cover(std.math.isNan(sample_f64));
+    ziguard.cover(entry.isUserWritable());
+    ziguard.cover(!entry.present);
+    ziguard.cover(csum != null and cls == 0);
+    ziguard.cover(csum != null and cls == 2);
+    ziguard.cover(csum == null);
+    ziguard.cover(std.math.isNan(sample_f32));
+    ziguard.cover(unit > 0.0 and unit < 1.0);
+    ziguard.cover(std.math.isNan(sample_f64));
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# zkani drift-prevention self-test entrypoint.
+# ziguard drift-prevention self-test entrypoint.
 #
 # Checks host prerequisites and delegates execution to tests/runner.py, which
 # reads declarative cases from tests/cases.json and cleans up its ephemeral

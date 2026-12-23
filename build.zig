@@ -6,11 +6,11 @@ const Layout = struct {
     pub const lib_root = "src/lib.zig";
     pub const panic_source = "src/lib/panic.zig";
     pub const cli_root = "src/cli.zig";
-    pub const shim_header = "shim/zkani_cbmc_shim.h";
+    pub const shim_header = "shim/cbmc.h";
 
-    pub const install_lib_root = "share/zkani/src/lib.zig";
-    pub const install_panic_source = "share/zkani/src/lib/panic.zig";
-    pub const install_shim_header = "share/zkani/shim/zkani_cbmc_shim.h";
+    pub const install_lib_root = "share/ziguard/src/lib.zig";
+    pub const install_panic_source = "share/ziguard/src/lib/panic.zig";
+    pub const install_shim_header = "share/ziguard/shim/cbmc.h";
 
     pub const cli_args = "src/cli/args.zig";
     pub const cli_pipeline = "src/cli/pipeline.zig";
@@ -26,14 +26,14 @@ const Layout = struct {
     pub const cli_counterexample = "src/cli/counterexample.zig";
     pub const cli_discover = "src/cli/discover.zig";
 
-    pub const example_align_buggy = "examples/alignment/align_up_buggy.zig";
-    pub const example_align_fixed = "examples/alignment/align_up_fixed.zig";
-    pub const example_bounds_safe = "examples/safety/bounds_and_panics.zig";
-    pub const example_bounds_buggy = "examples/safety/bounds_buggy.zig";
+    pub const example_align_buggy = "examples/alignment/buggy.zig";
+    pub const example_align_fixed = "examples/alignment/fixed.zig";
+    pub const example_bounds_safe = "examples/safety/checked.zig";
+    pub const example_bounds_buggy = "examples/safety/buggy.zig";
     pub const example_ring_buffer = "examples/loops/ring_buffer.zig";
-    pub const example_vacuous_buggy = "examples/reachability/vacuous_buggy.zig";
+    pub const example_vacuous_buggy = "examples/reachability/vacuous.zig";
     pub const example_reachable =
-        "examples/reachability/reachable_branches.zig";
+        "examples/reachability/branches.zig";
     pub const example_page_entry = "examples/structures/page_entry.zig";
 
     pub const showcase_zon = "examples/showcase/build.zig.zon";
@@ -41,16 +41,16 @@ const Layout = struct {
     pub const showcase_range_alloc = "examples/showcase/src/range_alloc.zig";
     pub const showcase_main = "examples/showcase/src/main.zig";
     pub const showcase_verify =
-        "examples/showcase/proofs/verify_range_alloc.zig";
+        "examples/showcase/proofs/range_alloc.zig";
     pub const showcase_buggy =
-        "examples/showcase/proofs/verify_buggy_demo.zig";
+        "examples/showcase/proofs/buggy_demo.zig";
 
-    pub const proof_args = "proofs/args_proof.zig";
-    pub const proof_compile = "proofs/compile_proof.zig";
-    pub const proof_source_map = "proofs/source_map_proof.zig";
-    pub const proof_verdict = "proofs/verdict_soundness_proof.zig";
+    pub const proof_args = "proofs/args.zig";
+    pub const proof_compile = "proofs/compile.zig";
+    pub const proof_source_map = "proofs/source_map.zig";
+    pub const proof_verdict = "proofs/verdict.zig";
 
-    pub const self_test_script = "tests/run_self_tests.sh";
+    pub const self_test_script = "tests/run.sh";
     pub const self_test_runner = "tests/runner.py";
     pub const self_test_cases = "tests/cases.json";
     pub const test_integer_overflow = "tests/integer_overflow.zig";
@@ -59,9 +59,9 @@ const Layout = struct {
     pub const test_cover_reachability = "tests/cover_reachability.zig";
     pub const test_unwind_bounds = "tests/unwind_bounds.zig";
     pub const test_pointers_and_structs = "tests/pointers_and_structs.zig";
-    pub const cli_integration_script = "tests/cli_integration.py";
-    pub const consumer_integration_script = "tests/consumer_integration.py";
-    pub const examples_integration_script = "tests/examples_integration.py";
+    pub const cli_integration_script = "tests/cli.py";
+    pub const consumer_integration_script = "tests/consumer.py";
+    pub const examples_integration_script = "tests/examples.py";
 };
 
 /// A production Zig module exposed to a proof harness via `--dep name=path`.
@@ -89,19 +89,19 @@ pub const VerifyOptions = struct {
     passthru_args: bool = true,
 };
 
-/// Creates a `Run` step that executes `zkani verify` for a downstream project.
+/// Creates a `Run` step executing `ziguard verify` for a downstream project.
 pub fn addVerifyRun(
     b: *std.Build,
-    zkani_dep: *std.Build.Dependency,
+    ziguard_dep: *std.Build.Dependency,
     options: VerifyOptions,
 ) *std.Build.Step.Run {
-    const cli_exe = zkani_dep.artifact("zkani");
+    const cli_exe = ziguard_dep.artifact("ziguard");
     return addVerifyRunInternal(
         b,
         cli_exe,
-        zkani_dep.path(Layout.lib_root),
-        zkani_dep.path(Layout.panic_source),
-        zkani_dep.path(Layout.shim_header),
+        ziguard_dep.path(Layout.lib_root),
+        ziguard_dep.path(Layout.panic_source),
+        ziguard_dep.path(Layout.shim_header),
         options,
     );
 }
@@ -109,16 +109,16 @@ pub fn addVerifyRun(
 /// Convenience helper returning the underlying `std.Build.Step` for CI wiring.
 pub fn addVerifyStep(
     b: *std.Build,
-    zkani_dep: *std.Build.Dependency,
+    ziguard_dep: *std.Build.Dependency,
     options: VerifyOptions,
 ) *std.Build.Step {
-    return &addVerifyRun(b, zkani_dep, options).step;
+    return &addVerifyRun(b, ziguard_dep, options).step;
 }
 
 fn addVerifyRunInternal(
     b: *std.Build,
     cli_exe: *std.Build.Step.Compile,
-    zkani_lib: std.Build.LazyPath,
+    ziguard_lib: std.Build.LazyPath,
     panic_source: std.Build.LazyPath,
     shim_header: std.Build.LazyPath,
     options: VerifyOptions,
@@ -126,8 +126,8 @@ fn addVerifyRunInternal(
     const run = b.addRunArtifact(cli_exe);
     run.addArg("verify");
 
-    run.addArg("--zkani-lib");
-    run.addFileArg(zkani_lib);
+    run.addArg("--ziguard-lib");
+    run.addFileArg(ziguard_lib);
     run.addFileInput(panic_source);
 
     run.addArg("--shim");
@@ -203,12 +203,12 @@ fn wireUnitTests(
     b: *std.Build,
     target: std.Build.ResolvedTarget,
     optimize: std.builtin.OptimizeMode,
-    zkani_mod: *std.Build.Module,
+    ziguard_mod: *std.Build.Module,
     cli_exe: *std.Build.Step.Compile,
 ) void {
     const test_step = b.step("test", "Run unit tests");
 
-    const lib_tests = b.addTest(.{ .root_module = zkani_mod });
+    const lib_tests = b.addTest(.{ .root_module = ziguard_mod });
     test_step.dependOn(&b.addRunArtifact(lib_tests).step);
 
     const cli_tests = b.addTest(.{ .root_module = cli_exe.root_module });
@@ -277,7 +277,7 @@ fn wireVerifySteps(
 
     const verify_self = b.step(
         "verify-self",
-        "Formally verify zkani's own CLI and pipeline modules",
+        "Formally verify ziguard's own CLI and pipeline modules",
     );
     verify_self.dependOn(addInternalVerify(b, cli_exe, .{
         .root_source_file = b.path(Layout.proof_args),
@@ -327,7 +327,7 @@ fn wireVerifySteps(
 
     const verify_step = b.step(
         "verify",
-        "Run all tour examples and zkani self-verification proofs",
+        "Run all tour examples and ziguard self-verification proofs",
     );
     verify_step.dependOn(verify_examples);
     verify_step.dependOn(verify_self);
@@ -415,7 +415,7 @@ fn wireSelfTestSteps(
         "run examples-integration",
     );
     run_examples_e2e.step.dependOn(b.getInstallStep());
-    // Serialize against cli_integration so /tmp/zkani-run-* leak checks never
+    // Serialize against cli_integration so /tmp/ziguard-run-* leak checks never
     // race across parallel Python runners.
     run_examples_e2e.step.dependOn(&run_cli_e2e.step);
     run_examples_e2e.addFileArg(python_exe);
@@ -440,20 +440,20 @@ pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
 
-    const zkani_mod = b.addModule("zkani", .{
+    const ziguard_mod = b.addModule("ziguard", .{
         .root_source_file = b.path(Layout.lib_root),
         .target = target,
         .optimize = optimize,
     });
 
     const cli_exe = b.addExecutable(.{
-        .name = "zkani",
+        .name = "ziguard",
         .root_module = b.createModule(.{
             .root_source_file = b.path(Layout.cli_root),
             .target = target,
             .optimize = optimize,
             .imports = &.{
-                .{ .name = "zkani", .module = zkani_mod },
+                .{ .name = "ziguard", .module = ziguard_mod },
             },
         }),
     });
@@ -466,10 +466,10 @@ pub fn build(b: *std.Build) void {
     run_cmd.step.dependOn(b.getInstallStep());
     run_cmd.addPassthruArgs();
 
-    const run_step = b.step("run", "Run the zkani CLI");
+    const run_step = b.step("run", "Run the ziguard CLI");
     run_step.dependOn(&run_cmd.step);
 
-    wireUnitTests(b, target, optimize, zkani_mod, cli_exe);
+    wireUnitTests(b, target, optimize, ziguard_mod, cli_exe);
     wireVerifySteps(b, cli_exe);
     wireSelfTestSteps(b, cli_exe);
 }

@@ -88,7 +88,7 @@ fn forceKillAndReap(io: Io, child: *std.process.Child) void {
         std.posix.kill(pid, std.posix.SIG.KILL) catch |err| switch (err) {
             error.ProcessNotFound => {},
             else => std.debug.print(
-                "zkani warning: SIGKILL failed: {s}\n",
+                "ziguard warning: SIGKILL failed: {s}\n",
                 .{@errorName(err)},
             ),
         };
@@ -102,7 +102,7 @@ pub fn createTempWorkspace(gpa: Allocator, io: Io) ![]u8 {
         var rand_bytes: [RANDOM_SUFFIX_BYTES]u8 = undefined;
         io.random(&rand_bytes);
         const hex = std.fmt.bytesToHex(rand_bytes, .lower);
-        const dir_path = try gpa.print("/tmp/zkani-run-{s}", .{hex});
+        const dir_path = try gpa.print("/tmp/ziguard-run-{s}", .{hex});
         errdefer gpa.free(dir_path);
 
         const status = Io.Dir.cwd().createDirPathStatus(
@@ -122,7 +122,7 @@ pub fn createTempWorkspace(gpa: Allocator, io: Io) ![]u8 {
 pub fn cleanupTempWorkspace(io: Io, tmp_dir: []const u8) void {
     Io.Dir.cwd().deleteTree(io, tmp_dir) catch |err| {
         std.debug.print(
-            "zkani warning: failed to remove temp dir '{s}': {s}\n",
+            "ziguard warning: failed to remove temp dir '{s}': {s}\n",
             .{ tmp_dir, @errorName(err) },
         );
     };

@@ -1,4 +1,4 @@
-//! Verification pipeline coordinator for zkani.
+//! Verification pipeline coordinator for ziguard.
 //!
 //! Compiles each Zig root file once via `pipeline/compile.zig` inside an
 //! isolated ephemeral temp directory and verifies every discovered `proof_*`

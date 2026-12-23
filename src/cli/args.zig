@@ -1,4 +1,4 @@
-//! Strict CLI argument and flag parser for zkani.
+//! Strict CLI argument and flag parser for ziguard.
 //!
 //! Uses `enum` + `std.meta.stringToEnum` + `switch` for all command, flag,
 //! and optimization-mode dispatch with explicit bounds validation.
@@ -52,7 +52,7 @@ pub const Flag = enum {
     @"--dep",
     @"--zig-lib",
     @"--shim",
-    @"--zkani-lib",
+    @"--ziguard-lib",
     @"--json",
     @"--verbose",
     @"--help",
@@ -85,7 +85,7 @@ pub const ParsedArgs = struct {
     filter: ?[]const u8 = null,
     zig_lib: ?[]const u8 = null,
     shim_path: ?[]const u8 = null,
-    zkani_lib: ?[]const u8 = null,
+    ziguard_lib: ?[]const u8 = null,
     json: bool = false,
     verbose: bool = false,
 
@@ -213,10 +213,10 @@ fn applyFlag(
             try validatePathArg(raw);
             out.shim_path = raw;
         },
-        .@"--zkani-lib" => {
+        .@"--ziguard-lib" => {
             const raw = try nextValue(argv, idx);
             try validatePathArg(raw);
-            out.zkani_lib = raw;
+            out.ziguard_lib = raw;
         },
         .@"--dep" => {
             const raw = try nextValue(argv, idx);
@@ -288,7 +288,7 @@ pub fn isValidZigIdent(name: []const u8) bool {
     return true;
 }
 
-const ReservedModule = enum { root, zkani, std, builtin };
+const ReservedModule = enum { root, ziguard, std, builtin };
 
 pub fn isReservedModuleName(name: []const u8) bool {
     return std.meta.stringToEnum(ReservedModule, name) != null;
@@ -298,7 +298,7 @@ pub fn errorMessage(err: ParseError) []const u8 {
     return switch (err) {
         error.UnknownCommand => "unknown command " ++
             "(use: verify, list, version, help)",
-        error.UnknownFlag => "unknown CLI flag (run 'zkani help' for usage)",
+        error.UnknownFlag => "unknown CLI flag (run 'ziguard help' for usage)",
         error.MissingFlagValue => "missing required value for CLI flag",
         error.InvalidInteger => "expected a positive integer value",
         error.OutOfRange => "numeric flag value is outside allowed bounds",
@@ -307,7 +307,7 @@ pub fn errorMessage(err: ParseError) []const u8 {
         error.InvalidDepSpec => "expected --dep <ident>=<path> " ++
             "with a valid Zig module name",
         error.ReservedDepName => "module name cannot be reserved " ++
-            "('root', 'zkani', 'std', 'builtin')",
+            "('root', 'ziguard', 'std', 'builtin')",
         error.InvalidPathValue => "invalid empty or NUL-containing " ++
             "path/value argument",
         error.MissingInput => "at least one .zig file or directory " ++
@@ -323,7 +323,7 @@ test "parse verify command with flags and deps has zero leaks" {
     {
         const gpa = safe.allocator();
         const argv = [_][]const u8{
-            "zkani",
+            "ziguard",
             "verify",
             "--unwind",
             "12",
@@ -342,7 +342,7 @@ test "parse verify command with flags and deps has zero leaks" {
             "--allow-no-cover",
             "--json",
             "--verbose",
-            "examples/alignment/align_up_fixed.zig",
+            "examples/alignment/fixed.zig",
         };
         var parsed = try parse(gpa, &argv);
         defer parsed.deinit(gpa);
@@ -378,23 +378,23 @@ test "parse rejects unsafe optimize modes, bad flags, and reserved deps" {
         const gpa = safe.allocator();
         try std.testing.expectError(
             error.UnknownCommand,
-            parse(gpa, &.{ "zkani", "bogus" }),
+            parse(gpa, &.{ "ziguard", "bogus" }),
         );
         try std.testing.expectError(
             error.UnknownFlag,
-            parse(gpa, &.{ "zkani", "verify", "--nope", "a.zig" }),
+            parse(gpa, &.{ "ziguard", "verify", "--nope", "a.zig" }),
         );
         try std.testing.expectError(
             error.InvalidOptimizeMode,
             parse(
                 gpa,
-                &.{ "zkani", "verify", "--optimize", "ReleaseFast", "a.zig" },
+                &.{ "ziguard", "verify", "--optimize", "ReleaseFast", "a.zig" },
             ),
         );
         try std.testing.expectError(
             error.InvalidOptimizeMode,
             parse(gpa, &.{
-                "zkani",
+                "ziguard",
                 "verify",
                 "--optimize",
                 "ReleaseSmall",
@@ -403,33 +403,36 @@ test "parse rejects unsafe optimize modes, bad flags, and reserved deps" {
         );
         try std.testing.expectError(
             error.OutOfRange,
-            parse(gpa, &.{ "zkani", "verify", "--unwind", "0", "a.zig" }),
+            parse(gpa, &.{ "ziguard", "verify", "--unwind", "0", "a.zig" }),
         );
         try std.testing.expectError(
             error.OutOfRange,
-            parse(gpa, &.{ "zkani", "verify", "--timeout", "9999", "a.zig" }),
+            parse(gpa, &.{ "ziguard", "verify", "--timeout", "9999", "a.zig" }),
         );
         try std.testing.expectError(
             error.ReservedDepName,
             parse(
                 gpa,
-                &.{ "zkani", "verify", "--dep", "zkani=x.zig", "a.zig" },
+                &.{ "ziguard", "verify", "--dep", "ziguard=x.zig", "a.zig" },
             ),
         );
         try std.testing.expectError(
             error.InvalidDepSpec,
-            parse(gpa, &.{ "zkani", "verify", "--dep", "1bad=x.zig", "a.zig" }),
+            parse(
+                gpa,
+                &.{ "ziguard", "verify", "--dep", "1bad=x.zig", "a.zig" },
+            ),
         );
         try std.testing.expectError(
             error.InvalidPathValue,
             parse(
                 gpa,
-                &.{ "zkani", "verify", "--dep", "foo=-evil.zig", "a.zig" },
+                &.{ "ziguard", "verify", "--dep", "foo=-evil.zig", "a.zig" },
             ),
         );
         try std.testing.expectError(
             error.MissingInput,
-            parse(gpa, &.{ "zkani", "verify" }),
+            parse(gpa, &.{ "ziguard", "verify" }),
         );
     }
     try std.testing.expectEqual(@as(usize, 0), safe.deinit());

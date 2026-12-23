@@ -1,15 +1,15 @@
-//! Example: overflow-safe `alignUp` verified with zkani + CBMC.
+//! Example: overflow-safe `alignUp` verified with ziguard + CBMC.
 //!
 //! Returns `null` if and only if the mathematically aligned address exceeds
-//! `std.math.maxInt(u64)`. Includes `zkani.cover(...)` reachability checks so
+//! `std.math.maxInt(u64)`. Includes `ziguard.cover(...)` reachability checks so
 //! CBMC `--cover cover` confirms the preconditions are non-vacuous and all
 //! three branches (already-aligned, rounded-up, and overflow -> `null`) are
 //! reachable.
 
 const std = @import("std");
-const zkani = @import("zkani");
+const ziguard = @import("ziguard");
 
-pub const panic = zkani.panic;
+pub const panic = ziguard.panic;
 
 /// Aligns `addr` upward to the next multiple of power-of-two `alignment`.
 /// Returns `null` if the aligned address would overflow `u64`.
@@ -21,38 +21,38 @@ pub fn alignUp(addr: u64, alignment: u64) ?u64 {
 }
 
 pub export fn proof_align_up_fixed() void {
-    const addr = zkani.any(u64);
-    const alignment = zkani.any(u64);
+    const addr = ziguard.any(u64);
+    const alignment = ziguard.any(u64);
 
     // Precondition: `alignment` is a non-zero power of two.
-    zkani.assume(alignment > 0);
-    zkani.assume((alignment & (alignment - 1)) == 0);
+    ziguard.assume(alignment > 0);
+    ziguard.assume((alignment & (alignment - 1)) == 0);
 
     const result = alignUp(addr, alignment);
 
     if (result) |aligned| {
-        zkani.assert(
+        ziguard.assert(
             aligned >= addr,
             "aligned address must be >= input address",
         );
-        zkani.assert(
+        ziguard.assert(
             (aligned & (alignment - 1)) == 0,
             "result must be aligned",
         );
-        zkani.assert(
+        ziguard.assert(
             aligned - addr < alignment,
             "result must be the minimal aligned address",
         );
     } else {
         // Completeness: `null` occurs only when overflow is unavoidable.
-        zkani.assert(
+        ziguard.assert(
             addr > std.math.maxInt(u64) - (alignment - 1),
             "null must only be returned when aligned result exceeds u64",
         );
     }
 
     // Reachability checks (verified via `cbmc --cover cover`).
-    zkani.cover(result != null and result.? == addr);
-    zkani.cover(result != null and result.? > addr);
-    zkani.cover(result == null);
+    ziguard.cover(result != null and result.? == addr);
+    ziguard.cover(result != null and result.? > addr);
+    ziguard.cover(result == null);
 }

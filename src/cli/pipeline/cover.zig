@@ -130,8 +130,8 @@ pub fn runCoverPass(
         if (cov.total == 0 and !cfg.allow_no_cover) {
             const msg = try gpa.dupe(
                 u8,
-                "0 zkani.cover goals found (add zkani.cover(...) or pass " ++
-                    "--allow-no-cover / --no-cover)",
+                "0 ziguard.cover goals found (add ziguard.cover(...) or " ++
+                    "pass --allow-no-cover / --no-cover)",
             );
             setStatusReason(gpa, res, .cover_failed, msg);
             return;

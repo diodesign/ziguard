@@ -1,7 +1,7 @@
 //! Overflow-safe half-open address range primitives.
 //!
 //! Production Zig library imported directly by both `src/main.zig` and
-//! `proofs/verify_range_alloc.zig` so verification checks the exact shipped
+//! `proofs/range_alloc.zig` so verification checks the exact shipped
 //! implementation with zero copy-paste drift.
 
 const std = @import("std");

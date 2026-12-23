@@ -1,11 +1,11 @@
-# Licensing of zkani
+# Licensing of ziguard
 
-Unless otherwise stated, the following license applies to the zkani source
-code and binaries provided by the zkani project:
+Unless otherwise stated, the following license applies to the ziguard source
+code and binaries provided by the ziguard project:
 
 ## MIT License (MIT)
 
-Copyright (c) 2026 zkani contributors
+Copyright (c) 2026 ziguard contributors
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
