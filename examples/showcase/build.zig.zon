@@ -1,0 +1,18 @@
+.{
+    .name = .zkani_showcase,
+    .version = "0.1.0",
+    .fingerprint = 0x400f1a1956308ba9,
+    .minimum_zig_version = "0.17.0",
+    .dependencies = .{
+        .zkani = .{
+            .path = "../..",
+        },
+    },
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        "src",
+        "proofs",
+        "README.md",
+    },
+}

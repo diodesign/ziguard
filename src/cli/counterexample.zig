@@ -81,7 +81,7 @@ fn formatVarLabel(
     return try gpa.print("{s}.{s}", .{ short_fn, zig_name });
 }
 
-fn stripZigMangledSuffix(c_fn: []const u8) []const u8 {
+pub fn stripZigMangledSuffix(c_fn: []const u8) []const u8 {
     if (std.mem.lastIndexOf(u8, c_fn, "__")) |idx| {
         if (idx > 0) return c_fn[0..idx];
     }
@@ -158,7 +158,7 @@ fn findDbgVarName(
     return null;
 }
 
-fn lineAssignsLhs(raw_line: []const u8, lhs: []const u8) bool {
+pub fn lineAssignsLhs(raw_line: []const u8, lhs: []const u8) bool {
     if (lhs.len == 0) return false;
     const trimmed = std.mem.trim(u8, raw_line, " \t");
     const root_lhs = if (std.mem.indexOfAny(u8, lhs, ".[")) |idx|

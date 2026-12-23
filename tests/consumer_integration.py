@@ -9,7 +9,9 @@ counterexample when buggy.
 
 from __future__ import annotations
 
+import json
 import os
+import shutil
 import subprocess
 import tempfile
 from pathlib import Path
@@ -138,3 +140,88 @@ def test_downstream_consumer_build_zig(repo: Path) -> None:
         assert_contains(combined, "Zig panic: integer overflow", "downstream")
         assert_contains(combined, "page_math.zig:4:", "downstream_loc")
         assert_contains(combined, "addr =", "downstream_cex")
+
+
+def test_installed_prefix_beats_parent_shadowing(zkani: str) -> None:
+    """Installed `../share/zkani` must take precedence over `../..` assets."""
+    src_bin = Path(zkani).resolve()
+    src_share = src_bin.parent.parent / "share" / "zkani"
+    if not src_share.is_dir():
+        raise AssertionError(f"missing installed share dir: {src_share}")
+
+    with tempfile.TemporaryDirectory(prefix="zkani-prefix-sec-") as td:
+        root = Path(td)
+        parent = root / "parent"
+        prefix = parent / "prefix"
+        (prefix / "bin").mkdir(parents=True)
+        shutil.copy2(src_bin, prefix / "bin" / src_bin.name)
+        shutil.copytree(src_share, prefix / "share" / "zkani")
+
+        # Plant a hostile no-op shim and broken lib in `<prefix>/..` (which is
+        # `exe_dir/../..`, e.g., `/tmp` when installed to `/tmp/<name>`).
+        (parent / "shim").mkdir(parents=True)
+        (parent / "src").mkdir(parents=True)
+        (parent / "shim" / "zkani_cbmc_shim.h").write_text(
+            "#include <stdbool.h>\n"
+            "#include <stdint.h>\n"
+            "void __CPROVER_assume(__CPROVER_bool);\n"
+            "void __CPROVER_cover(__CPROVER_bool c) { (void)c; }\n"
+            "static inline void zkani_panic_integer_overflow(void) {}\n"
+            "static inline void zkani_assert("
+            "bool c, const uint8_t *p, uintptr_t l) "
+            "{ (void)c; (void)p; (void)l; }\n",
+            encoding="utf-8",
+        )
+        (parent / "src" / "lib.zig").write_text(
+            "pub fn broken() void {}\n", encoding="utf-8"
+        )
+
+        empty_cwd = root / "empty_cwd"
+        empty_cwd.mkdir()
+        installed_bin = str(prefix / "bin" / src_bin.name)
+
+        buggy = empty_cwd / "buggy.zig"
+        buggy.write_text(
+            'const zkani = @import("zkani");\n'
+            "pub const panic = zkani.panic;\n"
+            "pub export fn proof_parent_shadow() void {\n"
+            "    const a = zkani.any(u32);\n"
+            "    const b = zkani.any(u32);\n"
+            "    const c = a + b;\n"
+            '    zkani.assert(false, "must fail");\n'
+            "    zkani.cover(c == 0);\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        bad = run_cmd(
+            [installed_bin, "verify", "--json", str(buggy)], cwd=empty_cwd
+        )
+        assert bad.returncode == 1, (bad.returncode, bad.stdout, bad.stderr)
+        bad_row = json.loads(bad.stdout)["results"][0]
+        assert bad_row["status"] == "fail", bad_row
+        assert_contains(
+            bad_row["reason"],
+            "Zig panic: integer overflow",
+            "prefix_shadow_buggy",
+        )
+
+        valid = empty_cwd / "valid.zig"
+        valid.write_text(
+            'const zkani = @import("zkani");\n'
+            "pub const panic = zkani.panic;\n"
+            "pub export fn proof_parent_shadow_ok() void {\n"
+            "    const a = zkani.any(u32);\n"
+            "    const b = zkani.any(u32);\n"
+            "    const sum, const ov = @addWithOverflow(a, b);\n"
+            "    if (ov == 0) zkani.assert(sum >= a, \"monotonic\");\n"
+            "    zkani.cover(ov == 0);\n"
+            "    zkani.cover(ov != 0);\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        ok = run_cmd(
+            [installed_bin, "verify", "--json", str(valid)], cwd=empty_cwd
+        )
+        assert ok.returncode == 0, (ok.returncode, ok.stdout, ok.stderr)
+        ok_row = json.loads(ok.stdout)["results"][0]
+        assert ok_row["status"] == "pass", ok_row

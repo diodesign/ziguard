@@ -233,7 +233,7 @@ fn nextValue(argv: []const []const u8, idx: *usize) ParseError![]const u8 {
     return argv[idx.*];
 }
 
-fn parseBoundedU32(
+pub fn parseBoundedU32(
     raw: []const u8,
     min_val: u32,
     max_val: u32,
@@ -244,32 +244,39 @@ fn parseBoundedU32(
     return val;
 }
 
-fn validateNonFlagValue(val: []const u8) ParseError!void {
+fn findByte(slice: []const u8, needle: u8) ?usize {
+    for (slice, 0..) |ch, i| {
+        if (ch == needle) return i;
+    }
+    return null;
+}
+
+pub fn validateNonFlagValue(val: []const u8) ParseError!void {
     if (val.len == 0 or val[0] == '-') return error.InvalidPathValue;
-    if (std.mem.indexOfScalar(u8, val, 0) != null) {
+    if (findByte(val, 0) != null) {
         return error.InvalidPathValue;
     }
 }
 
-fn validatePathArg(val: []const u8) ParseError!void {
+pub fn validatePathArg(val: []const u8) ParseError!void {
     if (val.len == 0) return error.InvalidPathValue;
-    if (std.mem.indexOfScalar(u8, val, 0) != null) {
+    if (findByte(val, 0) != null) {
         return error.InvalidPathValue;
     }
 }
 
 pub fn parseDepSpec(raw: []const u8) ParseError!DepSpec {
-    const eq_idx = std.mem.indexOfScalar(u8, raw, '=') orelse
+    const eq_idx = findByte(raw, '=') orelse
         return error.InvalidDepSpec;
     const name = raw[0..eq_idx];
     const path = raw[eq_idx + 1 ..];
     if (!isValidZigIdent(name)) return error.InvalidDepSpec;
     if (isReservedModuleName(name)) return error.ReservedDepName;
-    try validatePathArg(path);
+    try validateNonFlagValue(path);
     return .{ .name = name, .path = path };
 }
 
-fn isValidZigIdent(name: []const u8) bool {
+pub fn isValidZigIdent(name: []const u8) bool {
     if (name.len == 0) return false;
     for (name, 0..) |ch, i| {
         const is_alpha = (ch >= 'a' and ch <= 'z') or
@@ -283,7 +290,7 @@ fn isValidZigIdent(name: []const u8) bool {
 
 const ReservedModule = enum { root, zkani, std, builtin };
 
-fn isReservedModuleName(name: []const u8) bool {
+pub fn isReservedModuleName(name: []const u8) bool {
     return std.meta.stringToEnum(ReservedModule, name) != null;
 }
 
@@ -335,7 +342,7 @@ test "parse verify command with flags and deps has zero leaks" {
             "--allow-no-cover",
             "--json",
             "--verbose",
-            "examples/align_up_fixed.zig",
+            "examples/alignment/align_up_fixed.zig",
         };
         var parsed = try parse(gpa, &argv);
         defer parsed.deinit(gpa);
@@ -412,6 +419,13 @@ test "parse rejects unsafe optimize modes, bad flags, and reserved deps" {
         try std.testing.expectError(
             error.InvalidDepSpec,
             parse(gpa, &.{ "zkani", "verify", "--dep", "1bad=x.zig", "a.zig" }),
+        );
+        try std.testing.expectError(
+            error.InvalidPathValue,
+            parse(
+                gpa,
+                &.{ "zkani", "verify", "--dep", "foo=-evil.zig", "a.zig" },
+            ),
         );
         try std.testing.expectError(
             error.MissingInput,

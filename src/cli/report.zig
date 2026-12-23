@@ -202,7 +202,10 @@ test "renderHuman and renderJson produce valid output with zero leaks" {
 
         {
             var r: pipeline.HarnessResult = blk: {
-                const fp = try gpa.dupe(u8, "examples/align_up_buggy.zig");
+                const fp = try gpa.dupe(
+                    u8,
+                    "examples/alignment/align_up_buggy.zig",
+                );
                 errdefer gpa.free(fp);
                 const fn_name = try gpa.dupe(u8, "proof_align_up_buggy");
                 errdefer gpa.free(fn_name);
@@ -210,7 +213,7 @@ test "renderHuman and renderJson produce valid output with zero leaks" {
                 errdefer gpa.free(reason);
                 const loc_file = try gpa.dupe(
                     u8,
-                    "examples/align_up_buggy.zig",
+                    "examples/alignment/align_up_buggy.zig",
                 );
                 errdefer gpa.free(loc_file);
                 const loc_src = try gpa.dupe(
@@ -248,10 +251,8 @@ test "renderHuman and renderJson produce valid output with zero leaks" {
 
         const human = try renderHuman(gpa, &rep);
         defer gpa.free(human);
-        try std.testing.expect(
-            std.mem.indexOf(u8, human, "examples/align_up_buggy.zig:15:18") !=
-                null,
-        );
+        const exp_loc = "examples/alignment/align_up_buggy.zig:15:18";
+        try std.testing.expect(std.mem.indexOf(u8, human, exp_loc) != null);
         try std.testing.expect(std.mem.indexOf(u8, human, "addr = ") != null);
 
         const json_str = try renderJson(gpa, &rep);

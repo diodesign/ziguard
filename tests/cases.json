@@ -185,20 +185,20 @@
   {
     "kind": "verify_fail",
     "label": "examples::align_up_buggy[host]",
-    "file": "examples/align_up_buggy.zig",
+    "file": "examples/alignment/align_up_buggy.zig",
     "func": "proof_align_up_buggy",
     "expected_reason": "Zig panic: integer overflow"
   },
   {
     "kind": "verify_pass",
     "label": "examples::align_up_fixed[host]",
-    "file": "examples/align_up_fixed.zig",
+    "file": "examples/alignment/align_up_fixed.zig",
     "func": "proof_align_up_fixed"
   },
   {
     "kind": "verify_fail",
     "label": "examples::align_up_buggy[x86_64-freestanding]",
-    "file": "examples/align_up_buggy.zig",
+    "file": "examples/alignment/align_up_buggy.zig",
     "func": "proof_align_up_buggy",
     "expected_reason": "Zig panic: integer overflow",
     "target": "x86_64-freestanding"
@@ -206,7 +206,7 @@
   {
     "kind": "verify_pass",
     "label": "examples::align_up_fixed[x86_64-freestanding]",
-    "file": "examples/align_up_fixed.zig",
+    "file": "examples/alignment/align_up_fixed.zig",
     "func": "proof_align_up_fixed",
     "target": "x86_64-freestanding"
   },

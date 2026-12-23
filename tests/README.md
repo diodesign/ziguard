@@ -1,20 +1,26 @@
 # zkani self-test and integration suites
 
-This directory contains two verification suites:
+This directory contains three verification suites:
 
 - **Drift-prevention self-tests** (`run_self_tests.sh`, `runner.py`,
   `cases.json`): exercises `zkani.panic`, `zkani.any`, `zkani.assume`,
   `zkani.assert`, `zkani.cover`, and the C Bounded Model Checker (CBMC)
   end-to-end across 34 must-pass and must-fail harnesses.
-- **CLI and downstream `build.zig` integration tests** (`cli_integration.py`):
-  exercises `zkani list`, `zkani verify`, `--json`, source-location mapping,
-  counterexample extraction, bloat detection, `riscv64-freestanding`, and an
-  external Zig `0.17.0` consumer project wired via `zkani.addVerifyStep`.
+- **Command-Line Interface (CLI) and downstream `build.zig` integration tests**
+  (`cli_integration.py`, `consumer_integration.py`): exercises `zkani list`,
+  `zkani verify`, `--json`, source-location mapping, counterexample extraction,
+  bloat detection, `riscv64-freestanding`, and an external Zig `0.17.0`
+  consumer project wired via `zkani.addVerifyStep`.
+- **Examples and standalone showcase integration tests**
+  (`examples_integration.py`): exercises every tour example under `examples/`
+  (must-pass and must-fail) plus the standalone `examples/showcase/` project
+  (`zig build`, `zig build run`, `zig build test`, `zig build verify`, and the
+  negative demo proof).
 
 ## Running the suites
 
 ```bash
-# Run both the CBMC drift-prevention suite and CLI integration tests:
+# Run the drift-prevention, CLI, and examples integration test suites:
 zig build self-test
 
 # Run only the 34-case CBMC drift-prevention self-test suite:
@@ -24,7 +30,7 @@ zig build self-test
 zig build test --summary all
 ```
 
-Both suites store temporary `.c`, `.goto`, and `--cache-dir` artifacts in
+All three suites store temporary `.c`, `.goto`, and `--cache-dir` artifacts in
 ephemeral directories under `/tmp` that are deleted automatically on exit,
 leaving the repository clean.
 
@@ -58,4 +64,6 @@ leaving the repository clean.
 | `tests/cover_reachability.zig` | Contradictory `assume`, `cover(false)`, unreachable branch, unreachable helper cover, zero-goal rejection, and multi-harness isolation. |
 | `tests/unwind_bounds.zig` | Bounded loop with `--unwind 4` (`must-fail` unwinding assertion) and `--unwind 10` (`must-pass` + cover). |
 | `tests/pointers_and_structs.zig` | Backing arrays with pointers/slices, regular/`packed`/`extern` structs, optionals, 1024-variant exhaustive enum, broken invariant, and out-of-bounds (OOB) write. |
-| `tests/cli_integration.py` | End-to-end CLI verification, `--json` schema, mapped `.zig:line:col` counterexamples, bloat errors, and external `addVerifyStep` consumer tests. |
+| `tests/cli_integration.py` | End-to-end CLI verification, `--json` schema, mapped `.zig:line:col` counterexamples, security hardening, and bloat diagnostics. |
+| `tests/consumer_integration.py` | External Zig `0.17.0` consumer test verifying `zkani.addVerifyStep` on `riscv64-freestanding`. |
+| `tests/examples_integration.py` | End-to-end test exercising every tour example in `examples/` and the standalone `examples/showcase/` project. |

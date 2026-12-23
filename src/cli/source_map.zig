@@ -9,6 +9,7 @@ const Allocator = std.mem.Allocator;
 const cbmc = @import("cbmc.zig");
 const idx_mod = @import("source_map/index.zig");
 
+pub const index = idx_mod;
 pub const SourceIndex = idx_mod.SourceIndex;
 
 pub const MAX_BACKSCAN_LINES: usize = 256;
@@ -31,7 +32,7 @@ pub fn mapFailureFromTrace(
     gpa: Allocator,
     c_text: []const u8,
     c_path: []const u8,
-    index: *const SourceIndex,
+    src_index: *const SourceIndex,
     trace: []const cbmc.TraceEvent,
 ) !?MappedLocation {
     var c_lines: std.ArrayList([]const u8) = .empty;
@@ -55,7 +56,7 @@ pub fn mapFailureFromTrace(
             gpa,
             c_lines.items,
             c_path,
-            index,
+            src_index,
             trace[0..i],
             ev.function,
         );
@@ -65,7 +66,7 @@ pub fn mapFailureFromTrace(
             gpa,
             c_lines.items,
             ev.line,
-            index,
+            src_index,
             call_hint,
         )) |mapped| {
             return mapped;
@@ -79,7 +80,7 @@ fn findCallerSourceHint(
     gpa: Allocator,
     c_lines: []const []const u8,
     c_path: []const u8,
-    index: *const SourceIndex,
+    src_index: *const SourceIndex,
     prior_trace: []const cbmc.TraceEvent,
     target_fn: []const u8,
 ) !?[]u8 {
@@ -91,7 +92,13 @@ fn findCallerSourceHint(
         if (!std.mem.eql(u8, prev.callee, target_fn)) continue;
         if (prev.line == 0) continue;
         if (!isUserTraceFrame(prev.file, prev.function, c_path)) continue;
-        if (try mapCLineWithHint(gpa, c_lines, prev.line, index, null)) |loc| {
+        if (try mapCLineWithHint(
+            gpa,
+            c_lines,
+            prev.line,
+            src_index,
+            null,
+        )) |loc| {
             var owned = loc;
             defer owned.deinit(gpa);
             if (owned.source_line.len == 0) return null;
@@ -108,21 +115,21 @@ pub fn mapCLine(
     gpa: Allocator,
     c_lines: []const []const u8,
     c_line: usize,
-    index: *const SourceIndex,
+    src_index: *const SourceIndex,
 ) !?MappedLocation {
-    return mapCLineWithHint(gpa, c_lines, c_line, index, null);
+    return mapCLineWithHint(gpa, c_lines, c_line, src_index, null);
 }
 
 fn mapCLineWithHint(
     gpa: Allocator,
     c_lines: []const []const u8,
     c_line: usize,
-    index: *const SourceIndex,
+    src_index: *const SourceIndex,
     caller_hint: ?[]const u8,
 ) !?MappedLocation {
     if (c_line == 0 or c_line > c_lines.len) return null;
 
-    if (try mapViaHashLine(gpa, c_lines, c_line, index)) |loc| return loc;
+    if (try mapViaHashLine(gpa, c_lines, c_line, src_index)) |loc| return loc;
 
     const fn_header = findEnclosingZigFnComment(c_lines, c_line) orelse
         return null;
@@ -133,12 +140,12 @@ fn mapCLineWithHint(
     ) orelse return null;
 
     const resolved = idx_mod.resolveZigFunction(
-        index,
+        src_index,
         fn_header.comment,
         rel.rel_line,
         caller_hint,
     ) orelse return null;
-    const abs_line = resolved.decl_line +| rel.rel_line -| 1;
+    const abs_line = computeAbsoluteLine(resolved.decl_line, rel.rel_line);
     const snippet = idx_mod.getSourceLine(resolved.file.source, abs_line);
 
     const dup_file = try gpa.dupe(u8, resolved.file.file_path);
@@ -190,7 +197,7 @@ fn mapViaHashLine(
     gpa: Allocator,
     c_lines: []const []const u8,
     c_line: usize,
-    index: *const SourceIndex,
+    src_index: *const SourceIndex,
 ) !?MappedLocation {
     var idx = c_line - 1;
     var scanned: usize = 0;
@@ -203,9 +210,9 @@ fn mapViaHashLine(
                 return null;
             const file_part = std.mem.trim(u8, rest[sp + 1 ..], " \t\"");
             const delta = c_line - 1 - idx;
-            const abs_line = base_line +| delta -| 1;
+            const abs_line = computeAbsoluteLine(base_line, delta);
             const snippet = idx_mod.lookupSnippetByPath(
-                index,
+                src_index,
                 file_part,
                 abs_line,
             );
@@ -258,10 +265,17 @@ fn findEnclosingZigFnComment(
     return null;
 }
 
-const RelLoc = struct {
+pub const RelLoc = struct {
     rel_line: usize,
     column: usize,
 };
+
+/// Computes the 1-based absolute `.zig` line number from a function's
+/// declaration line and a 1-based relative offset without overflow or
+/// underflow.
+pub fn computeAbsoluteLine(decl_line: usize, rel_line: usize) usize {
+    return decl_line +| (rel_line -| 1);
+}
 
 fn findNearestRelLineCol(
     c_lines: []const []const u8,
@@ -306,7 +320,7 @@ fn extractBlockComment(trimmed: []const u8) ?[]const u8 {
     return std.mem.trim(u8, trimmed[2 .. trimmed.len - 2], " \t");
 }
 
-fn parseRelLineCol(inner: []const u8) ?RelLoc {
+pub fn parseRelLineCol(inner: []const u8) ?RelLoc {
     const colon = std.mem.indexOfScalar(u8, inner, ':') orelse return null;
     const rel_line = std.fmt.parseInt(usize, inner[0..colon], 10) catch
         return null;

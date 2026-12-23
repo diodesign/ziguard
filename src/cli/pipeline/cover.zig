@@ -14,6 +14,7 @@ const source_map = @import("../source_map.zig");
 const pipeline = @import("../pipeline.zig");
 const compile = @import("compile.zig");
 const proc = @import("process.zig");
+const verdict = @import("verdict.zig");
 
 pub fn appendFlagU32(
     gpa: Allocator,
@@ -103,7 +104,16 @@ pub fn runCoverPass(
     };
     defer cov.deinit(gpa);
 
-    if (!proc.termExitedZero(run_res.term) or cov.error_message.len > 0) {
+    const cover_status = verdict.classifyCoverStage(.{
+        .cover_enabled = cfg.cover,
+        .allow_no_cover = cfg.allow_no_cover,
+        .cover_exit_zero = proc.termExitedZero(run_res.term),
+        .cover_has_error = cov.error_message.len > 0,
+        .total_goals = cov.total,
+        .covered_goals = cov.covered,
+        .unsat_count = cov.unsatisfied.items.len,
+    });
+    if (cover_status == .tool_error) {
         const msg = if (cov.error_message.len > 0)
             try gpa.print("CBMC --cover error: {s}", .{cov.error_message})
         else
@@ -116,17 +126,17 @@ pub fn runCoverPass(
     res.cover_covered = cov.covered;
     res.cover_total = cov.total;
 
-    if (cov.total == 0 and !cfg.allow_no_cover) {
-        const msg = try gpa.dupe(
-            u8,
-            "0 zkani.cover goals found (add zkani.cover(...) or pass " ++
-                "--allow-no-cover / --no-cover)",
-        );
-        setStatusReason(gpa, res, .cover_failed, msg);
-        return;
-    }
+    if (cover_status == .cover_failed) {
+        if (cov.total == 0 and !cfg.allow_no_cover) {
+            const msg = try gpa.dupe(
+                u8,
+                "0 zkani.cover goals found (add zkani.cover(...) or pass " ++
+                    "--allow-no-cover / --no-cover)",
+            );
+            setStatusReason(gpa, res, .cover_failed, msg);
+            return;
+        }
 
-    if (cov.covered != cov.total or cov.unsatisfied.items.len > 0) {
         const msg = try gpa.print(
             "unreachable cover goals: {d}/{d} satisfied",
             .{ cov.covered, cov.total },

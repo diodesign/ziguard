@@ -19,12 +19,13 @@ from consumer_integration import (
     assert_contains,
     run_cmd,
     test_downstream_consumer_build_zig,
+    test_installed_prefix_beats_parent_shadowing,
 )
 
 
 def test_align_up_cli(zkani: str, repo: Path) -> None:
     fixed = run_cmd(
-        [zkani, "verify", "examples/align_up_fixed.zig"], cwd=repo
+        [zkani, "verify", "examples/alignment/align_up_fixed.zig"], cwd=repo
     )
     if fixed.returncode != 0:
         raise AssertionError(
@@ -35,24 +36,30 @@ def test_align_up_cli(zkani: str, repo: Path) -> None:
     assert_contains(fixed.stdout, "3/3 cover", "align_up_fixed")
 
     buggy = run_cmd(
-        [zkani, "verify", "examples/align_up_buggy.zig"], cwd=repo
+        [zkani, "verify", "examples/alignment/align_up_buggy.zig"], cwd=repo
     )
     assert buggy.returncode != 0
     assert_contains(buggy.stdout, "Zig panic: integer overflow", "buggy")
     assert_contains(
-        buggy.stdout, "examples/align_up_buggy.zig:15:", "buggy_loc"
+        buggy.stdout, "examples/alignment/align_up_buggy.zig:15:", "buggy_loc"
     )
     assert_contains(buggy.stdout, "addr =", "buggy_cex_addr")
     assert_contains(buggy.stdout, "alignment =", "buggy_cex_align")
 
     buggy_json = run_cmd(
-        [zkani, "verify", "--json", "examples/align_up_buggy.zig"], cwd=repo
+        [
+            zkani,
+            "verify",
+            "--json",
+            "examples/alignment/align_up_buggy.zig",
+        ],
+        cwd=repo,
     )
     assert buggy_json.returncode != 0
     data = json.loads(buggy_json.stdout)
     assert data["failed"] == 1 and data["passed"] == 0
     row = data["results"][0]
-    assert row["location"]["file"] == "examples/align_up_buggy.zig"
+    assert row["location"]["file"] == "examples/alignment/align_up_buggy.zig"
     assert row["location"]["line"] == 15
     cex_names = {v["name"] for v in row["counterexample"]}
     assert "addr" in cex_names and "alignment" in cex_names
@@ -108,7 +115,7 @@ def test_drift_and_failure_modes(zkani: str, repo: Path) -> None:
                 "verify",
                 "--optimize",
                 bad_opt,
-                "examples/align_up_fixed.zig",
+                "examples/alignment/align_up_fixed.zig",
             ],
             cwd=repo,
         )
@@ -166,7 +173,7 @@ def test_drift_and_failure_modes(zkani: str, repo: Path) -> None:
             "verify",
             "--target",
             "riscv64-freestanding",
-            "examples/align_up_fixed.zig",
+            "examples/alignment/align_up_fixed.zig",
         ],
         cwd=repo,
     )
@@ -467,6 +474,7 @@ def main() -> int:
     test_align_up_cli(zkani, repo)
     test_drift_and_failure_modes(zkani, repo)
     test_security_and_hardening_regressions(zkani, repo)
+    test_installed_prefix_beats_parent_shadowing(zkani)
     test_downstream_consumer_build_zig(repo)
 
     after_tmp = set(Path("/tmp").glob("zkani-run-*"))

@@ -171,7 +171,7 @@ fn parseTraceEvent(
     };
 }
 
-fn isNoiseLhs(lhs: []const u8) bool {
+pub fn isNoiseLhs(lhs: []const u8) bool {
     return std.mem.startsWith(u8, lhs, "__anon_") or
         std.mem.startsWith(u8, lhs, "__CPROVER_") or
         std.mem.startsWith(u8, lhs, "goto_symex$") or

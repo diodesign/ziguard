@@ -7,42 +7,21 @@
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 const Io = std.Io;
-const args_mod = @import("args.zig");
-const discover = @import("discover.zig");
-const cbmc = @import("cbmc.zig");
-const source_map = @import("source_map.zig");
-const cex = @import("counterexample.zig");
-const compile = @import("pipeline/compile.zig");
-const cover = @import("pipeline/cover.zig");
-const proc = @import("pipeline/process.zig");
+pub const args = @import("args.zig");
+pub const discover = @import("discover.zig");
+pub const cbmc = @import("cbmc.zig");
+pub const source_map = @import("source_map.zig");
+pub const counterexample = @import("counterexample.zig");
+pub const compile = @import("pipeline/compile.zig");
+pub const cover = @import("pipeline/cover.zig");
+pub const process = @import("pipeline/process.zig");
+pub const verdict = @import("pipeline/verdict.zig");
 
-const CBMC_EXIT_VERIFY_FAIL: u8 = 10;
+const args_mod = args;
+const cex = counterexample;
+const proc = process;
 
-pub const HarnessStatus = enum {
-    passed,
-    failed,
-    cover_failed,
-    no_body_error,
-    bloat_error,
-    compile_error,
-    timeout,
-    output_limit,
-    tool_error,
-
-    pub fn label(self: HarnessStatus) []const u8 {
-        return switch (self) {
-            .passed => "pass",
-            .failed => "fail",
-            .cover_failed => "cover_fail",
-            .no_body_error => "no_body_error",
-            .bloat_error => "bloat_error",
-            .compile_error => "compile_error",
-            .timeout => "timeout",
-            .output_limit => "output_limit",
-            .tool_error => "tool_error",
-        };
-    }
-};
+pub const HarnessStatus = verdict.HarnessStatus;
 
 pub const HarnessResult = struct {
     file_path: []u8,
@@ -245,35 +224,36 @@ fn verifySingleHarness(
     };
     defer parsed.deinit(gpa);
 
-    const exit_code = proc.termExitCode(run_res.term);
-    if (parsed.has_no_body) {
-        const msg = try gpa.print("no-body failure: {s} ({s})", .{
-            parsed.first_no_body_property,
-            parsed.first_no_body_description,
-        });
-        defer gpa.free(msg);
-        return try makeErrorResult(gpa, harness, .no_body_error, msg);
-    }
-
-    if (parsed.error_message.len > 0 or
-        (exit_code != 0 and exit_code != CBMC_EXIT_VERIFY_FAIL))
-    {
-        const detail = if (parsed.error_message.len > 0)
-            parsed.error_message
-        else
-            proc.pickDiagSnippet(run_res.stderr, run_res.stdout);
-        const msg = if (detail.len > 0)
-            try gpa.print("CBMC error: {s}", .{detail})
-        else
-            try gpa.dupe(u8, "CBMC exited unexpectedly");
-        defer gpa.free(msg);
-        return try makeErrorResult(gpa, harness, .tool_error, msg);
-    }
-
-    const ok = exit_code == 0 and parsed.prover_status == .success and
-        parsed.failed_count == 0;
-    if (!ok) {
-        return try buildFailureResult(gpa, cfg, unit, harness, &parsed);
+    const verify_status = verdict.classifyVerifyStage(.{
+        .exit_code = proc.termExitCode(run_res.term),
+        .prover_status = parsed.prover_status,
+        .failed_count = parsed.failed_count,
+        .has_no_body = parsed.has_no_body,
+        .has_error_msg = parsed.error_message.len > 0,
+    });
+    switch (verify_status) {
+        .no_body_error => {
+            const msg = try gpa.print("no-body failure: {s} ({s})", .{
+                parsed.first_no_body_property,
+                parsed.first_no_body_description,
+            });
+            defer gpa.free(msg);
+            return try makeErrorResult(gpa, harness, .no_body_error, msg);
+        },
+        .tool_error => {
+            const detail = if (parsed.error_message.len > 0)
+                parsed.error_message
+            else
+                proc.pickDiagSnippet(run_res.stderr, run_res.stdout);
+            const msg = if (detail.len > 0)
+                try gpa.print("CBMC error: {s}", .{detail})
+            else
+                try gpa.dupe(u8, "CBMC exited unexpectedly");
+            defer gpa.free(msg);
+            return try makeErrorResult(gpa, harness, .tool_error, msg);
+        },
+        .passed => {},
+        else => return try buildFailureResult(gpa, cfg, unit, harness, &parsed),
     }
 
     var res = try makeOkResult(gpa, harness, parsed.total_properties);
@@ -375,4 +355,5 @@ test {
     _ = @import("pipeline/compile.zig");
     _ = @import("pipeline/cover.zig");
     _ = @import("pipeline/process.zig");
+    _ = @import("pipeline/verdict.zig");
 }

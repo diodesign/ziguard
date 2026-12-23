@@ -8,6 +8,8 @@ const Allocator = std.mem.Allocator;
 const Io = std.Io;
 const discover = @import("../discover.zig");
 
+// Caps stem-collision candidates collected per C comment before
+// disambiguation; more than 8 identical module/function stems is unexpected.
 const MAX_CANDIDATE_MATCHES: usize = 8;
 
 pub const IndexedFile = struct {
@@ -174,7 +176,7 @@ fn disambiguateMatches(
     var span_hit: ?ResolvedFn = null;
     var span_count: usize = 0;
     for (matches) |m| {
-        const abs = m.decl_line +| rel_line -| 1;
+        const abs = m.decl_line +| (rel_line -| 1);
         if (abs >= m.decl_line and abs <= m.end_line) {
             span_hit = m;
             span_count += 1;
@@ -253,14 +255,37 @@ pub fn lookupSnippetByPath(
     return "";
 }
 
+fn isSourceLineTrimByte(ch: u8) bool {
+    return ch == ' ' or ch == '\t' or ch == '\r';
+}
+
+fn trimSourceLine(line: []const u8) []const u8 {
+    var start: usize = 0;
+    while (start < line.len and isSourceLineTrimByte(line[start])) {
+        start += 1;
+    }
+    var end: usize = line.len;
+    while (end > start and isSourceLineTrimByte(line[end - 1])) {
+        end -= 1;
+    }
+    return line[start..end];
+}
+
 pub fn getSourceLine(source: []const u8, one_based_line: usize) []const u8 {
     if (one_based_line == 0) return "";
     var cur: usize = 1;
-    var it = std.mem.splitScalar(u8, source, '\n');
-    while (it.next()) |line| : (cur += 1) {
-        if (cur == one_based_line) {
-            return std.mem.trim(u8, line, " \t\r");
+    var start: usize = 0;
+    for (source, 0..) |ch, i| {
+        if (ch == '\n') {
+            if (cur == one_based_line) {
+                return trimSourceLine(source[start..i]);
+            }
+            cur += 1;
+            start = i + 1;
         }
+    }
+    if (cur == one_based_line) {
+        return trimSourceLine(source[start..]);
     }
     return "";
 }

@@ -2,16 +2,66 @@ const std = @import("std");
 
 /// Single source of truth for repository paths used by the build graph.
 const Layout = struct {
+    pub const build_zon = "build.zig.zon";
     pub const lib_root = "src/lib.zig";
     pub const panic_source = "src/lib/panic.zig";
     pub const cli_root = "src/cli.zig";
     pub const shim_header = "shim/zkani_cbmc_shim.h";
-    pub const example_fixed = "examples/align_up_fixed.zig";
+
+    pub const install_lib_root = "share/zkani/src/lib.zig";
+    pub const install_panic_source = "share/zkani/src/lib/panic.zig";
+    pub const install_shim_header = "share/zkani/shim/zkani_cbmc_shim.h";
+
+    pub const cli_args = "src/cli/args.zig";
+    pub const cli_pipeline = "src/cli/pipeline.zig";
+    pub const cli_compile = "src/cli/pipeline/compile.zig";
+    pub const cli_c_scan = "src/cli/pipeline/c_scan.zig";
+    pub const cli_cover = "src/cli/pipeline/cover.zig";
+    pub const cli_process = "src/cli/pipeline/process.zig";
+    pub const cli_verdict = "src/cli/pipeline/verdict.zig";
+    pub const cli_cbmc = "src/cli/cbmc.zig";
+    pub const cli_cbmc_trace = "src/cli/cbmc/trace.zig";
+    pub const cli_source_map = "src/cli/source_map.zig";
+    pub const cli_source_map_index = "src/cli/source_map/index.zig";
+    pub const cli_counterexample = "src/cli/counterexample.zig";
+    pub const cli_discover = "src/cli/discover.zig";
+
+    pub const example_align_buggy = "examples/alignment/align_up_buggy.zig";
+    pub const example_align_fixed = "examples/alignment/align_up_fixed.zig";
+    pub const example_bounds_safe = "examples/safety/bounds_and_panics.zig";
+    pub const example_bounds_buggy = "examples/safety/bounds_buggy.zig";
+    pub const example_ring_buffer = "examples/loops/ring_buffer.zig";
+    pub const example_vacuous_buggy = "examples/reachability/vacuous_buggy.zig";
+    pub const example_reachable =
+        "examples/reachability/reachable_branches.zig";
+    pub const example_page_entry = "examples/structures/page_entry.zig";
+
+    pub const showcase_zon = "examples/showcase/build.zig.zon";
+    pub const showcase_build = "examples/showcase/build.zig";
+    pub const showcase_range_alloc = "examples/showcase/src/range_alloc.zig";
+    pub const showcase_main = "examples/showcase/src/main.zig";
+    pub const showcase_verify =
+        "examples/showcase/proofs/verify_range_alloc.zig";
+    pub const showcase_buggy =
+        "examples/showcase/proofs/verify_buggy_demo.zig";
+
+    pub const proof_args = "proofs/args_proof.zig";
+    pub const proof_compile = "proofs/compile_proof.zig";
+    pub const proof_source_map = "proofs/source_map_proof.zig";
+    pub const proof_verdict = "proofs/verdict_soundness_proof.zig";
+
     pub const self_test_script = "tests/run_self_tests.sh";
     pub const self_test_runner = "tests/runner.py";
     pub const self_test_cases = "tests/cases.json";
+    pub const test_integer_overflow = "tests/integer_overflow.zig";
+    pub const test_slice_bounds = "tests/slice_bounds.zig";
+    pub const test_runtime_panics = "tests/runtime_panics.zig";
+    pub const test_cover_reachability = "tests/cover_reachability.zig";
+    pub const test_unwind_bounds = "tests/unwind_bounds.zig";
+    pub const test_pointers_and_structs = "tests/pointers_and_structs.zig";
     pub const cli_integration_script = "tests/cli_integration.py";
     pub const consumer_integration_script = "tests/consumer_integration.py";
+    pub const examples_integration_script = "tests/examples_integration.py";
 };
 
 /// A production Zig module exposed to a proof harness via `--dep name=path`.
@@ -134,6 +184,258 @@ fn addVerifyRunInternal(
     return run;
 }
 
+fn addInternalVerify(
+    b: *std.Build,
+    cli_exe: *std.Build.Step.Compile,
+    options: VerifyOptions,
+) *std.Build.Step {
+    return &addVerifyRunInternal(
+        b,
+        cli_exe,
+        b.path(Layout.lib_root),
+        b.path(Layout.panic_source),
+        b.path(Layout.shim_header),
+        options,
+    ).step;
+}
+
+fn wireUnitTests(
+    b: *std.Build,
+    target: std.Build.ResolvedTarget,
+    optimize: std.builtin.OptimizeMode,
+    zkani_mod: *std.Build.Module,
+    cli_exe: *std.Build.Step.Compile,
+) void {
+    const test_step = b.step("test", "Run unit tests");
+
+    const lib_tests = b.addTest(.{ .root_module = zkani_mod });
+    test_step.dependOn(&b.addRunArtifact(lib_tests).step);
+
+    const cli_tests = b.addTest(.{ .root_module = cli_exe.root_module });
+    test_step.dependOn(&b.addRunArtifact(cli_tests).step);
+
+    const showcase_mod = b.createModule(.{
+        .root_source_file = b.path(Layout.showcase_range_alloc),
+        .target = target,
+        .optimize = optimize,
+    });
+    const showcase_tests = b.addTest(.{ .root_module = showcase_mod });
+    test_step.dependOn(&b.addRunArtifact(showcase_tests).step);
+}
+
+fn wireVerifySteps(
+    b: *std.Build,
+    cli_exe: *std.Build.Step.Compile,
+) void {
+    const verify_examples = b.step(
+        "verify-examples",
+        "Verify all must-pass tour examples and showcase proofs",
+    );
+    const simple_examples = [_]std.Build.LazyPath{
+        b.path(Layout.example_align_fixed),
+        b.path(Layout.example_bounds_safe),
+        b.path(Layout.example_reachable),
+        b.path(Layout.example_page_entry),
+    };
+    verify_examples.dependOn(addInternalVerify(b, cli_exe, .{
+        .root_source_files = &simple_examples,
+        .passthru_args = false,
+    }));
+    verify_examples.dependOn(addInternalVerify(b, cli_exe, .{
+        .root_source_file = b.path(Layout.example_ring_buffer),
+        .unwind = 10,
+        .passthru_args = false,
+    }));
+    verify_examples.dependOn(addInternalVerify(b, cli_exe, .{
+        .root_source_file = b.path(Layout.showcase_verify),
+        .imports = &.{
+            .{
+                .name = "range_alloc",
+                .source_file = b.path(Layout.showcase_range_alloc),
+            },
+        },
+        .passthru_args = false,
+    }));
+
+    const pipeline_inputs = [_]std.Build.LazyPath{
+        b.path(Layout.cli_args),
+        b.path(Layout.cli_discover),
+        b.path(Layout.cli_cbmc),
+        b.path(Layout.cli_cbmc_trace),
+        b.path(Layout.cli_source_map),
+        b.path(Layout.cli_source_map_index),
+        b.path(Layout.cli_counterexample),
+        b.path(Layout.cli_compile),
+        b.path(Layout.cli_c_scan),
+        b.path(Layout.cli_cover),
+        b.path(Layout.cli_process),
+        b.path(Layout.cli_verdict),
+    };
+    const pipeline_dep = [_]ModuleImport{
+        .{ .name = "pipeline", .source_file = b.path(Layout.cli_pipeline) },
+    };
+
+    const verify_self = b.step(
+        "verify-self",
+        "Formally verify zkani's own CLI and pipeline modules",
+    );
+    verify_self.dependOn(addInternalVerify(b, cli_exe, .{
+        .root_source_file = b.path(Layout.proof_args),
+        .imports = &.{
+            .{ .name = "args", .source_file = b.path(Layout.cli_args) },
+        },
+        .unwind = 12,
+        .object_bits = 10,
+        .passthru_args = false,
+    }));
+    const compile_proof_slices = [_]struct {
+        filter: []const u8,
+        unwind: u32,
+    }{
+        .{ .filter = "proof_sanitize_stem_safety", .unwind = 12 },
+        .{ .filter = "proof_sanitize_stem_truncation", .unwind = 72 },
+        .{ .filter = "proof_parse_zig_env_lib_dir", .unwind = 16 },
+        .{ .filter = "proof_detect_bloat_symbol", .unwind = 16 },
+        .{ .filter = "proof_detect_bloat_known_markers", .unwind = 52 },
+    };
+    for (compile_proof_slices) |slice| {
+        verify_self.dependOn(addInternalVerify(b, cli_exe, .{
+            .root_source_file = b.path(Layout.proof_compile),
+            .imports = &pipeline_dep,
+            .extra_inputs = &pipeline_inputs,
+            .filter = slice.filter,
+            .unwind = slice.unwind,
+            .object_bits = 10,
+            .passthru_args = false,
+        }));
+    }
+    verify_self.dependOn(addInternalVerify(b, cli_exe, .{
+        .root_source_file = b.path(Layout.proof_source_map),
+        .imports = &pipeline_dep,
+        .extra_inputs = &pipeline_inputs,
+        .unwind = 10,
+        .object_bits = 10,
+        .passthru_args = false,
+    }));
+    verify_self.dependOn(addInternalVerify(b, cli_exe, .{
+        .root_source_file = b.path(Layout.proof_verdict),
+        .imports = &pipeline_dep,
+        .extra_inputs = &pipeline_inputs,
+        .unwind = 16,
+        .passthru_args = false,
+    }));
+
+    const verify_step = b.step(
+        "verify",
+        "Run all tour examples and zkani self-verification proofs",
+    );
+    verify_step.dependOn(verify_examples);
+    verify_step.dependOn(verify_self);
+}
+
+fn addFileInputs(
+    b: *std.Build,
+    run: *std.Build.Step.Run,
+    paths: []const []const u8,
+) void {
+    for (paths) |p| {
+        run.addFileInput(b.path(p));
+    }
+}
+
+fn wireSelfTestSteps(
+    b: *std.Build,
+    cli_exe: *std.Build.Step.Compile,
+) void {
+    const core_assets = [_][]const u8{
+        Layout.build_zon,
+        Layout.lib_root,
+        Layout.panic_source,
+        Layout.shim_header,
+    };
+    const self_test_harnesses = [_][]const u8{
+        Layout.test_integer_overflow,
+        Layout.test_slice_bounds,
+        Layout.test_runtime_panics,
+        Layout.test_cover_reachability,
+        Layout.test_unwind_bounds,
+        Layout.test_pointers_and_structs,
+    };
+    const all_example_files = [_][]const u8{
+        Layout.example_align_buggy,
+        Layout.example_align_fixed,
+        Layout.example_bounds_safe,
+        Layout.example_bounds_buggy,
+        Layout.example_ring_buffer,
+        Layout.example_vacuous_buggy,
+        Layout.example_reachable,
+        Layout.example_page_entry,
+        Layout.showcase_zon,
+        Layout.showcase_build,
+        Layout.showcase_range_alloc,
+        Layout.showcase_main,
+        Layout.showcase_verify,
+        Layout.showcase_buggy,
+    };
+
+    const bash_exe = b.findProgramLazy(.{ .names = &.{"bash"} });
+    const run_self_tests = std.Build.Step.Run.create(b, "run self-test");
+    run_self_tests.addFileArg(bash_exe);
+    run_self_tests.addFileArg(b.path(Layout.self_test_script));
+    run_self_tests.addFileInput(b.path(Layout.self_test_runner));
+    run_self_tests.addFileInput(b.path(Layout.self_test_cases));
+    addFileInputs(b, run_self_tests, &core_assets);
+    addFileInputs(b, run_self_tests, &self_test_harnesses);
+    run_self_tests.addFileInput(b.path(Layout.example_align_buggy));
+    run_self_tests.addFileInput(b.path(Layout.example_align_fixed));
+    run_self_tests.setCwd(b.path("."));
+
+    const installed_cli: std.Build.LazyPath = .{
+        .relative = .{
+            .base = .install_bin,
+            .sub_path = cli_exe.out_filename,
+        },
+    };
+    const python_exe = b.findProgramLazy(.{ .names = &.{"python3"} });
+
+    const run_cli_e2e = std.Build.Step.Run.create(b, "run cli-integration");
+    run_cli_e2e.step.dependOn(b.getInstallStep());
+    run_cli_e2e.addFileArg(python_exe);
+    run_cli_e2e.addFileArg(b.path(Layout.cli_integration_script));
+    run_cli_e2e.addFileInput(b.path(Layout.consumer_integration_script));
+    run_cli_e2e.addFileInput(cli_exe.getEmittedBin());
+    run_cli_e2e.addFileArg(installed_cli);
+    addFileInputs(b, run_cli_e2e, &core_assets);
+    addFileInputs(b, run_cli_e2e, &self_test_harnesses);
+    addFileInputs(b, run_cli_e2e, &all_example_files);
+    run_cli_e2e.setCwd(b.path("."));
+
+    const run_examples_e2e = std.Build.Step.Run.create(
+        b,
+        "run examples-integration",
+    );
+    run_examples_e2e.step.dependOn(b.getInstallStep());
+    // Serialize against cli_integration so /tmp/zkani-run-* leak checks never
+    // race across parallel Python runners.
+    run_examples_e2e.step.dependOn(&run_cli_e2e.step);
+    run_examples_e2e.addFileArg(python_exe);
+    run_examples_e2e.addFileArg(b.path(Layout.examples_integration_script));
+    run_examples_e2e.addFileInput(b.path(Layout.consumer_integration_script));
+    run_examples_e2e.addFileInput(cli_exe.getEmittedBin());
+    run_examples_e2e.addFileArg(installed_cli);
+    addFileInputs(b, run_examples_e2e, &core_assets);
+    addFileInputs(b, run_examples_e2e, &all_example_files);
+    run_examples_e2e.setCwd(b.path("."));
+
+    const self_test_step = b.step(
+        "self-test",
+        "Run CBMC drift-prevention, CLI, and examples integration tests",
+    );
+    self_test_step.dependOn(&run_self_tests.step);
+    self_test_step.dependOn(&run_cli_e2e.step);
+    self_test_step.dependOn(&run_examples_e2e.step);
+}
+
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
@@ -156,6 +458,9 @@ pub fn build(b: *std.Build) void {
         }),
     });
     b.installArtifact(cli_exe);
+    b.installFile(Layout.lib_root, Layout.install_lib_root);
+    b.installFile(Layout.panic_source, Layout.install_panic_source);
+    b.installFile(Layout.shim_header, Layout.install_shim_header);
 
     const run_cmd = b.addRunArtifact(cli_exe);
     run_cmd.step.dependOn(b.getInstallStep());
@@ -164,58 +469,7 @@ pub fn build(b: *std.Build) void {
     const run_step = b.step("run", "Run the zkani CLI");
     run_step.dependOn(&run_cmd.step);
 
-    const verify_run = addVerifyRunInternal(
-        b,
-        cli_exe,
-        b.path(Layout.lib_root),
-        b.path(Layout.panic_source),
-        b.path(Layout.shim_header),
-        .{
-            .root_source_file = b.path(Layout.example_fixed),
-        },
-    );
-    const verify_step = b.step(
-        "verify",
-        "Verify the overflow-safe alignUp example via zkani CLI",
-    );
-    verify_step.dependOn(&verify_run.step);
-
-    const lib_tests = b.addTest(.{ .root_module = zkani_mod });
-    const run_lib_tests = b.addRunArtifact(lib_tests);
-
-    const cli_tests = b.addTest(.{ .root_module = cli_exe.root_module });
-    const run_cli_tests = b.addRunArtifact(cli_tests);
-
-    const test_step = b.step("test", "Run unit tests");
-    test_step.dependOn(&run_lib_tests.step);
-    test_step.dependOn(&run_cli_tests.step);
-
-    const bash_exe = b.findProgramLazy(.{ .names = &.{"bash"} });
-    const run_self_tests = std.Build.Step.Run.create(b, "run self-test");
-    run_self_tests.addFileArg(bash_exe);
-    run_self_tests.addFileArg(b.path(Layout.self_test_script));
-    run_self_tests.addFileInput(b.path(Layout.self_test_runner));
-    run_self_tests.addFileInput(b.path(Layout.self_test_cases));
-    run_self_tests.addFileInput(b.path(Layout.lib_root));
-    run_self_tests.addFileInput(b.path(Layout.panic_source));
-    run_self_tests.addFileInput(b.path(Layout.shim_header));
-    run_self_tests.setCwd(b.path("."));
-
-    const python_exe = b.findProgramLazy(.{ .names = &.{"python3"} });
-    const run_cli_e2e = std.Build.Step.Run.create(b, "run cli-integration");
-    run_cli_e2e.addFileArg(python_exe);
-    run_cli_e2e.addFileArg(b.path(Layout.cli_integration_script));
-    run_cli_e2e.addFileInput(b.path(Layout.consumer_integration_script));
-    run_cli_e2e.addArtifactArg(cli_exe);
-    run_cli_e2e.addFileInput(b.path(Layout.lib_root));
-    run_cli_e2e.addFileInput(b.path(Layout.panic_source));
-    run_cli_e2e.addFileInput(b.path(Layout.shim_header));
-    run_cli_e2e.setCwd(b.path("."));
-
-    const self_test_step = b.step(
-        "self-test",
-        "Run CBMC drift-prevention and CLI integration tests",
-    );
-    self_test_step.dependOn(&run_self_tests.step);
-    self_test_step.dependOn(&run_cli_e2e.step);
+    wireUnitTests(b, target, optimize, zkani_mod, cli_exe);
+    wireVerifySteps(b, cli_exe);
+    wireSelfTestSteps(b, cli_exe);
 }

@@ -35,19 +35,22 @@ Install these tools in `PATH` on the host build machine:
 
 ## Quick start
 
-1. Build the `zkani` CLI and run unit tests:
+1. Build the `zkani` Command-Line Interface (CLI) and run unit tests:
    ```bash
    zig build && zig build test --summary all
    ```
-2. Verify the overflow-safe `alignUp` example:
+2. Run all must-pass tour examples and zkani's own self-verification proofs:
    ```bash
    zig build verify
    ```
-3. Run the CLI against the buggy example to inspect a mapped counterexample:
+   You can also run the tour examples (`zig build verify-examples`) or
+   self-verification proofs (`zig build verify-self`) individually.
+3. Run the CLI against the buggy alignment example to inspect a mapped
+   counterexample:
    ```bash
-   ./zig-out/bin/zkani verify examples/align_up_buggy.zig
+   ./zig-out/bin/zkani verify examples/alignment/align_up_buggy.zig
    ```
-4. Run the drift-prevention and CLI integration test suites:
+4. Run the drift-prevention, CLI, and examples integration test suites:
    ```bash
    zig build self-test
    ```
@@ -84,7 +87,8 @@ zkani list examples/
 # Verify a file or directory with an explicit loop bound and target:
 zkani verify --unwind 16 --target riscv64-freestanding proofs/
 
-# Verify a harness importing a production module and emit JSON:
+# Verify a harness importing a production module and emit JavaScript Object
+# Notation (JSON):
 zkani verify --dep math=src/math.zig --json proofs/math_proof.zig
 ```
 
@@ -118,8 +122,9 @@ pub fn build(b: *std.Build) void {
 | `src/lib.zig`, `src/lib/panic.zig` | Core primitives (`any`, `assume`, `assert`, `cover`) and 28-method Zig `0.17.0` panic namespace. |
 | `src/cli.zig`, `src/cli/` | Modular CLI driver (`args`, `discover`, `pipeline`, `cbmc`, `source_map`, `counterexample`, `report`). |
 | `shim/zkani_cbmc_shim.h` | Minimal sound CBMC compatibility header injected via `goto-cc -include`. |
-| `examples/` | Buggy and overflow-safe `alignUp` proof harnesses. |
-| `tests/` | Declarative CBMC drift-prevention suite (`cases.json`, `runner.py`) and CLI integration tests (`cli_integration.py`). |
+| `examples/` | Progressive tour ([`examples/README.md`](examples/README.md)) covering alignment, runtime safety, bounded loops, reachability, rich Zig types, and the standalone [`examples/showcase/`](examples/showcase/README.md) Zig `0.17.0` package. |
+| `proofs/` | Formal self-verification proofs ([`proofs/README.md`](proofs/README.md)) verifying `zkani`'s own `src/cli/` argument parser, stem sanitizer, bloat detector, source mapper, and anti-drift verdict classifier. |
+| `tests/` | Declarative CBMC drift-prevention suite (`cases.json`, `runner.py`), CLI integration tests (`cli_integration.py`, `consumer_integration.py`), and full examples/showcase integration tests (`examples_integration.py`). |
 | `docs/development.md` | Engineering, security, review, and documentation standards for contributors. |
 
 ## Contributing

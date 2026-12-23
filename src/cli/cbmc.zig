@@ -8,6 +8,7 @@ const std = @import("std");
 const Allocator = std.mem.Allocator;
 const trace_mod = @import("cbmc/trace.zig");
 
+pub const trace = trace_mod;
 pub const TraceEvent = trace_mod.TraceEvent;
 pub const MAX_UNSAT_GOALS: usize = 256;
 

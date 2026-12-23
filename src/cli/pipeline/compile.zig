@@ -10,24 +10,20 @@ const Io = std.Io;
 const args_mod = @import("../args.zig");
 const source_map = @import("../source_map.zig");
 const proc = @import("process.zig");
+pub const c_scan = @import("c_scan.zig");
+
+pub const MAX_SAFE_STEM_LEN = c_scan.MAX_SAFE_STEM_LEN;
+pub const parseZigEnvLibDir = c_scan.parseZigEnvLibDir;
+pub const sanitizeStemInto = c_scan.sanitizeStemInto;
+pub const sanitizeStem = c_scan.sanitizeStem;
+pub const detectBloatSymbol = c_scan.detectBloatSymbol;
 
 const MAX_GENERATED_C_BYTES: usize = 64 * 1024 * 1024;
 const TOOL_ENV_TIMEOUT_SECS: u32 = 30;
 const COMPILE_TIMEOUT_SECS: u32 = 120;
-const MAX_SAFE_STEM_LEN: usize = 64;
 
 // Upper bound matching POSIX PATH_MAX for `executableDirPath` lookup.
 const EXE_DIR_BUF_SIZE: usize = std.Io.Dir.max_path_bytes;
-
-// Zig C-backend generated declarations emitted only when hosted `defaultPanic`
-// / `Io.Threaded` / DWARF unwinding is pulled in instead of `zkani.panic`.
-const FORBIDDEN_BLOAT_MARKERS = [_][]const u8{
-    "debug_defaultPanic__",
-    "/* debug.defaultPanic",
-    "struct Io_Threaded_",
-    "struct Dwarf_",
-    "debug_Dwarf_",
-};
 
 pub const ResolvedPaths = struct {
     zig_lib: []u8,
@@ -129,10 +125,10 @@ pub fn compileFileUnit(
         cache_dir,
         zig_file,
         c_path,
-    )) |msg| {
+    )) |m| {
         gpa.free(c_path);
         gpa.free(goto_path);
-        return .{ .err = .{ .kind = .compile_error, .message = msg } };
+        return .{ .err = .{ .kind = .compile_error, .message = m } };
     }
 
     const c_text = Io.Dir.cwd().readFileAlloc(
@@ -304,17 +300,8 @@ fn runGotoCc(
         goto_path,
     };
 
-    const run_res = proc.runTool(
-        gpa,
-        io,
-        &argv,
-        COMPILE_TIMEOUT_SECS,
-    ) catch |err| {
-        return try gpa.print(
-            "failed to run goto-cc: {s}",
-            .{@errorName(err)},
-        );
-    };
+    const run_res = proc.runTool(gpa, io, &argv, COMPILE_TIMEOUT_SECS) catch |e|
+        return try gpa.print("failed to run goto-cc: {s}", .{@errorName(e)});
     defer gpa.free(run_res.stdout);
     defer gpa.free(run_res.stderr);
 
@@ -340,22 +327,11 @@ fn discoverZigLibDir(gpa: Allocator, io: Io) ![]u8 {
     return try gpa.dupe(u8, found);
 }
 
-pub fn parseZigEnvLibDir(env_text: []const u8) ?[]const u8 {
-    const needle = ".lib_dir";
-    const start = std.mem.indexOf(u8, env_text, needle) orelse return null;
-    const eq = std.mem.indexOfScalarPos(u8, env_text, start, '=') orelse
-        return null;
-    const q1 = std.mem.indexOfScalarPos(u8, env_text, eq, '"') orelse
-        return null;
-    const q2 = std.mem.indexOfScalarPos(u8, env_text, q1 + 1, '"') orelse
-        return null;
-    if (q2 <= q1 + 1) return null;
-    return env_text[q1 + 1 .. q2];
-}
-
 /// Resolves bundled assets strictly from the `zkani` executable's install
-/// layout so untrusted files in the current working directory can never shadow
-/// `shim/zkani_cbmc_shim.h` or `src/lib.zig`.
+/// layout so untrusted files in the current working directory or shared parent
+/// directories (such as `/tmp` or `$HOME` when installed under `/tmp/<name>`
+/// or `~/.local`) can never shadow `shim/zkani_cbmc_shim.h` or `src/lib.zig`.
+/// Checks installed `../share/zkani/` before uninstalled build-tree fallbacks.
 fn findBundledAsset(gpa: Allocator, io: Io, rel: []const u8) ![]u8 {
     var exe_buf: [EXE_DIR_BUF_SIZE]u8 = undefined;
     const exe_len = std.process.executableDirPath(io, &exe_buf) catch
@@ -364,9 +340,9 @@ fn findBundledAsset(gpa: Allocator, io: Io, rel: []const u8) ![]u8 {
     const exe_dir = exe_buf[0..exe_len];
 
     const candidates = [_][]const []const u8{
+        &.{ exe_dir, "..", "share", "zkani", rel },
         &.{ exe_dir, "..", "..", rel },
         &.{ exe_dir, "..", "..", "..", rel },
-        &.{ exe_dir, "..", "share", "zkani", rel },
     };
     for (candidates) |parts| {
         const joined = try std.fs.path.join(gpa, parts);
@@ -381,69 +357,7 @@ fn fileExists(io: Io, path: []const u8) bool {
     return true;
 }
 
-pub fn sanitizeStem(gpa: Allocator, path: []const u8) ![]u8 {
-    const base = std.fs.path.basename(path);
-    const trimmed = if (std.mem.endsWith(u8, base, ".zig"))
-        base[0 .. base.len - 4]
-    else
-        base;
-    const max_len: usize = @min(trimmed.len, MAX_SAFE_STEM_LEN);
-    var out = try gpa.alloc(u8, @max(max_len, 1));
-    if (max_len == 0) {
-        out[0] = 'h';
-        return out;
-    }
-    for (trimmed[0..max_len], 0..) |ch, idx| {
-        const ok = (ch >= 'a' and ch <= 'z') or
-            (ch >= 'A' and ch <= 'Z') or
-            (ch >= '0' and ch <= '9') or
-            ch == '_' or ch == '-';
-        out[idx] = if (ok) ch else '_';
-    }
-    return out;
-}
-
-pub fn detectBloatSymbol(c_text: []const u8) ?[]const u8 {
-    for (FORBIDDEN_BLOAT_MARKERS) |sym| {
-        if (std.mem.indexOf(u8, c_text, sym) != null) return sym;
-    }
-    return null;
-}
-
-test "parseZigEnvLibDir, sanitizeStem, and detectBloatSymbol" {
-    var safe = std.heap.SafeAllocator.init(std.heap.page_allocator, .{});
-    {
-        const gpa = safe.allocator();
-        const env_sample =
-            \\.{
-            \\ .zig_exe = "/usr/bin/zig",
-            \\ .lib_dir = "/opt/zig/lib",
-            \\}
-        ;
-        try std.testing.expectEqualStrings(
-            "/opt/zig/lib",
-            parseZigEnvLibDir(env_sample).?,
-        );
-
-        const stem = try sanitizeStem(gpa, "../../weird name;rm -rf.zig");
-        defer gpa.free(stem);
-        try std.testing.expectEqualStrings("weird_name_rm_-rf", stem);
-
-        try std.testing.expectEqualStrings(
-            "debug_defaultPanic__",
-            detectBloatSymbol("void debug_defaultPanic__1(void) {}").?,
-        );
-        try std.testing.expectEqualStrings(
-            "struct Io_Threaded_",
-            detectBloatSymbol("struct Io_Threaded_2624 { int x; };").?,
-        );
-        try std.testing.expect(
-            detectBloatSymbol("void proof_Dwarf_section() {}") == null,
-        );
-    }
-    try std.testing.expectEqual(@as(usize, 0), safe.deinit());
-}
-
 test {
     std.testing.refAllDecls(@This());
+    _ = @import("c_scan.zig");
 }
