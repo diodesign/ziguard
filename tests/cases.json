@@ -1,0 +1,229 @@
+[
+  {
+    "kind": "verify_fail",
+    "label": "integer_overflow::unsigned_overflow",
+    "file": "tests/integer_overflow.zig",
+    "func": "proof_unsigned_overflow_fail",
+    "expected_reason": "Zig panic: integer overflow"
+  },
+  {
+    "kind": "verify_fail",
+    "label": "integer_overflow::signed_overflow",
+    "file": "tests/integer_overflow.zig",
+    "func": "proof_signed_overflow_fail",
+    "expected_reason": "Zig panic: integer overflow"
+  },
+  {
+    "kind": "verify_pass",
+    "label": "integer_overflow::overflow_safe",
+    "file": "tests/integer_overflow.zig",
+    "func": "proof_overflow_safe_pass"
+  },
+  {
+    "kind": "verify_fail",
+    "label": "slice_bounds::oob_index",
+    "file": "tests/slice_bounds.zig",
+    "func": "proof_slice_oob_fail",
+    "expected_reason": "Zig panic: index out of bounds"
+  },
+  {
+    "kind": "verify_fail",
+    "label": "slice_bounds::start_gt_end",
+    "file": "tests/slice_bounds.zig",
+    "func": "proof_slice_start_gt_end_fail",
+    "expected_reason": "Zig panic: start index is larger than end index"
+  },
+  {
+    "kind": "verify_pass",
+    "label": "slice_bounds::checked_slice",
+    "file": "tests/slice_bounds.zig",
+    "func": "proof_slice_checked_pass"
+  },
+  {
+    "kind": "verify_fail",
+    "label": "runtime_panics::unwrap_null",
+    "file": "tests/runtime_panics.zig",
+    "func": "proof_unwrap_null_fail",
+    "expected_reason": "Zig panic: unwrap null"
+  },
+  {
+    "kind": "verify_pass",
+    "label": "runtime_panics::unwrap_null_guarded",
+    "file": "tests/runtime_panics.zig",
+    "func": "proof_unwrap_null_guarded_pass"
+  },
+  {
+    "kind": "verify_fail",
+    "label": "runtime_panics::unreachable",
+    "file": "tests/runtime_panics.zig",
+    "func": "proof_unreachable_fail",
+    "expected_reason": "Zig panic: reached unreachable"
+  },
+  {
+    "kind": "verify_pass",
+    "label": "runtime_panics::unreachable_guarded",
+    "file": "tests/runtime_panics.zig",
+    "func": "proof_unreachable_guarded_pass"
+  },
+  {
+    "kind": "verify_fail",
+    "label": "runtime_panics::div_by_zero",
+    "file": "tests/runtime_panics.zig",
+    "func": "proof_div_by_zero_fail",
+    "expected_reason": "Zig panic: division by zero"
+  },
+  {
+    "kind": "verify_pass",
+    "label": "runtime_panics::div_by_zero_guarded",
+    "file": "tests/runtime_panics.zig",
+    "func": "proof_div_by_zero_guarded_pass"
+  },
+  {
+    "kind": "verify_fail",
+    "label": "runtime_panics::at_panic",
+    "file": "tests/runtime_panics.zig",
+    "func": "proof_at_panic_fail",
+    "expected_reason": "Zig panic: @panic"
+  },
+  {
+    "kind": "verify_pass",
+    "label": "runtime_panics::at_panic_guarded",
+    "file": "tests/runtime_panics.zig",
+    "func": "proof_at_panic_guarded_pass"
+  },
+  {
+    "kind": "verify_fail",
+    "label": "runtime_panics::std_debug_assert",
+    "file": "tests/runtime_panics.zig",
+    "func": "proof_std_debug_assert_fail",
+    "expected_reason": "Zig panic: reached unreachable"
+  },
+  {
+    "kind": "verify_pass",
+    "label": "runtime_panics::std_debug_assert_guarded",
+    "file": "tests/runtime_panics.zig",
+    "func": "proof_std_debug_assert_pass"
+  },
+  {
+    "kind": "cover_fail",
+    "label": "cover_reachability::vacuous_assume",
+    "file": "tests/cover_reachability.zig",
+    "func": "proof_vacuous_assume_fail"
+  },
+  {
+    "kind": "cover_fail",
+    "label": "cover_reachability::cover_false",
+    "file": "tests/cover_reachability.zig",
+    "func": "proof_cover_false_fail"
+  },
+  {
+    "kind": "cover_fail",
+    "label": "cover_reachability::unreachable_branch",
+    "file": "tests/cover_reachability.zig",
+    "func": "proof_unreachable_branch_fail"
+  },
+  {
+    "kind": "verify_pass",
+    "label": "cover_reachability::reachable_branches_with_helper",
+    "file": "tests/cover_reachability.zig",
+    "func": "proof_reachable_branches_pass"
+  },
+  {
+    "kind": "cover_fail",
+    "label": "cover_reachability::helper_cover_unreachable",
+    "file": "tests/cover_reachability.zig",
+    "func": "proof_helper_cover_unreachable_fail"
+  },
+  {
+    "kind": "cover_fail",
+    "label": "cover_reachability::zero_cover_goals_rejected",
+    "file": "tests/cover_reachability.zig",
+    "func": "proof_zero_cover_goals_fail",
+    "expect_zero_goals": true
+  },
+  {
+    "kind": "verify_fail",
+    "label": "unwind_bounds::insufficient_unwind_4",
+    "file": "tests/unwind_bounds.zig",
+    "func": "proof_bounded_loop",
+    "expected_reason": "unwinding assertion loop",
+    "unwind": 4
+  },
+  {
+    "kind": "verify_pass",
+    "label": "unwind_bounds::sufficient_unwind_10",
+    "file": "tests/unwind_bounds.zig",
+    "func": "proof_bounded_loop",
+    "unwind": 10
+  },
+  {
+    "kind": "verify_pass",
+    "label": "pointers_and_structs::invariants_pass",
+    "file": "tests/pointers_and_structs.zig",
+    "func": "proof_struct_and_pointer_invariants_pass"
+  },
+  {
+    "kind": "verify_pass",
+    "label": "pointers_and_structs::large_enum_1024_pass",
+    "file": "tests/pointers_and_structs.zig",
+    "func": "proof_large_enum_pass"
+  },
+  {
+    "kind": "verify_fail",
+    "label": "pointers_and_structs::broken_struct_invariant",
+    "file": "tests/pointers_and_structs.zig",
+    "func": "proof_broken_struct_invariant_fail",
+    "expected_reason": "zkani.assert failed"
+  },
+  {
+    "kind": "verify_fail",
+    "label": "pointers_and_structs::pointer_slice_oob",
+    "file": "tests/pointers_and_structs.zig",
+    "func": "proof_pointer_slice_oob_fail",
+    "expected_reason": "Zig panic: index out of bounds"
+  },
+  {
+    "kind": "verify_fail",
+    "label": "examples::align_up_buggy[host]",
+    "file": "examples/align_up_buggy.zig",
+    "func": "proof_align_up_buggy",
+    "expected_reason": "Zig panic: integer overflow"
+  },
+  {
+    "kind": "verify_pass",
+    "label": "examples::align_up_fixed[host]",
+    "file": "examples/align_up_fixed.zig",
+    "func": "proof_align_up_fixed"
+  },
+  {
+    "kind": "verify_fail",
+    "label": "examples::align_up_buggy[x86_64-freestanding]",
+    "file": "examples/align_up_buggy.zig",
+    "func": "proof_align_up_buggy",
+    "expected_reason": "Zig panic: integer overflow",
+    "target": "x86_64-freestanding"
+  },
+  {
+    "kind": "verify_pass",
+    "label": "examples::align_up_fixed[x86_64-freestanding]",
+    "file": "examples/align_up_fixed.zig",
+    "func": "proof_align_up_fixed",
+    "target": "x86_64-freestanding"
+  },
+  {
+    "kind": "verify_fail",
+    "label": "runtime_panics::div_by_zero[x86_64-freestanding]",
+    "file": "tests/runtime_panics.zig",
+    "func": "proof_div_by_zero_fail",
+    "expected_reason": "Zig panic: division by zero",
+    "target": "x86_64-freestanding"
+  },
+  {
+    "kind": "verify_fail",
+    "label": "slice_bounds::oob_index[x86_64-freestanding]",
+    "file": "tests/slice_bounds.zig",
+    "func": "proof_slice_oob_fail",
+    "expected_reason": "Zig panic: index out of bounds",
+    "target": "x86_64-freestanding"
+  }
+]

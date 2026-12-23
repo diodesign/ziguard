@@ -76,8 +76,8 @@ pub export fn proof_at_panic_guarded_pass() void {
     zkani.cover(x == 200);
 }
 
-/// Must-fail: `std.debug.assert` lowers to `if (!ok) unreachable` and triggers
-/// `reachedUnreachable` when violated.
+/// Must-fail: `std.debug.assert` lowers to `if (!ok) unreachable` and
+/// triggers `reachedUnreachable` when violated.
 pub export fn proof_std_debug_assert_fail() void {
     const x = zkani.any(u16);
     std.debug.assert(x < 1000);

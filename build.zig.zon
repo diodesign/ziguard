@@ -9,6 +9,7 @@
         "build.zig.zon",
         "src",
         "shim",
+        "docs",
         "examples",
         "tests",
         "LICENSE.md",

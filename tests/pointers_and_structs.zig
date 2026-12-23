@@ -75,7 +75,10 @@ pub export fn proof_struct_and_pointer_invariants_pass() void {
     const before = slice[idx];
     const elem_ptr: *u32 = &slice[idx];
     updateViaPointer(elem_ptr, 5);
-    zkani.assert(backing[idx] == before + 5, "pointer write must update backing array element");
+    zkani.assert(
+        backing[idx] == before + 5,
+        "pointer write must update backing array element",
+    );
 
     const desc = zkani.any(Descriptor);
     zkani.assume(desc.header.count <= 6);
@@ -90,15 +93,26 @@ pub export fn proof_struct_and_pointer_invariants_pass() void {
 
     // Packed struct bit layout invariant: reserved high byte is zero.
     const raw_flags: u16 = @bitCast(desc.flags);
-    zkani.assert((raw_flags >> 8) == 0, "packed struct reserved high byte must be zero");
+    zkani.assert(
+        (raw_flags >> 8) == 0,
+        "packed struct reserved high byte must be zero",
+    );
 
     // Comptime field preserved.
     zkani.assert(desc.version == 2, "comptime field must keep default value");
 
-    // Extern struct + optional invariant.
+    // Extern struct + optional derived remaining-capacity invariant.
     if (desc.limit) |lim| {
         if (desc.header.count <= lim) {
-            zkani.assert(desc.header.count <= lim, "count within optional limit");
+            const remaining = lim - desc.header.count;
+            zkani.assert(
+                remaining + desc.header.count == lim,
+                "remaining plus count must reconstruct optional limit",
+            );
+            zkani.assert(
+                remaining <= lim,
+                "remaining capacity must not exceed optional limit",
+            );
         }
     }
 
@@ -123,8 +137,11 @@ pub export fn proof_large_enum_pass() void {
 pub export fn proof_broken_struct_invariant_fail() void {
     const desc = zkani.any(Descriptor);
     zkani.assume(desc.flags.readable);
-    // Bug: `writable` is unconstrained, so assuming `readable` does not imply `writable`.
-    zkani.assert(desc.flags.writable, "readable implies writable (intentional bug)");
+    // Bug: `writable` is unconstrained, so `readable` does not imply it.
+    zkani.assert(
+        desc.flags.writable,
+        "readable implies writable (intentional bug)",
+    );
 }
 
 /// Must-fail: writing through a slice derived from a backing array with an

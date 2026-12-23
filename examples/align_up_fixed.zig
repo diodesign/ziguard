@@ -31,11 +31,20 @@ pub export fn proof_align_up_fixed() void {
     const result = alignUp(addr, alignment);
 
     if (result) |aligned| {
-        zkani.assert(aligned >= addr, "aligned address must be >= input address");
-        zkani.assert((aligned & (alignment - 1)) == 0, "result must be aligned");
-        zkani.assert(aligned - addr < alignment, "result must be the minimal aligned address");
+        zkani.assert(
+            aligned >= addr,
+            "aligned address must be >= input address",
+        );
+        zkani.assert(
+            (aligned & (alignment - 1)) == 0,
+            "result must be aligned",
+        );
+        zkani.assert(
+            aligned - addr < alignment,
+            "result must be the minimal aligned address",
+        );
     } else {
-        // Completeness: `null` is returned only when overflow is mathematically unavoidable.
+        // Completeness: `null` occurs only when overflow is unavoidable.
         zkani.assert(
             addr > std.math.maxInt(u64) - (alignment - 1),
             "null must only be returned when aligned result exceeds u64",

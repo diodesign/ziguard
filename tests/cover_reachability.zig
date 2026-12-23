@@ -1,9 +1,9 @@
 //! Self-test harnesses for `zkani.cover` reachability enforcement.
 //!
-//! All five proofs live in the same translation unit so the self-test runner
-//! also verifies that `--drop-unused-functions` prevents sibling proof functions
-//! from causing false coverage failures while still enforcing `zkani.cover`
-//! inside helper functions called by the active proof.
+//! All six proofs live in the same translation unit so the self-test runner
+//! also verifies that `--drop-unused-functions` prevents sibling proof
+//! functions from causing false coverage failures while still enforcing
+//! `zkani.cover` inside helper functions called by the active proof.
 
 const zkani = @import("zkani");
 
@@ -25,7 +25,7 @@ pub export fn proof_vacuous_assume_fail() void {
     zkani.cover(true);
 }
 
-/// Must-fail reachability: `zkani.cover(false)` is unconditionally unsatisfiable.
+/// Must-fail reachability: `zkani.cover(false)` is never satisfiable.
 pub export fn proof_cover_false_fail() void {
     const x = zkani.any(u32);
     zkani.assert(x == x, "reflexivity");
@@ -43,8 +43,8 @@ pub export fn proof_unreachable_branch_fail() void {
     }
 }
 
-/// Must-pass reachability: all branches (including helper cover) are reachable,
-/// and sibling failing proofs in this file must not taint this harness.
+/// Must-pass reachability: all branches (including helper cover) are
+/// reachable, and sibling failing proofs in this file do not taint it.
 pub export fn proof_reachable_branches_pass() void {
     const x = zkani.any(u32);
     zkani.assume(x < 20);
@@ -57,8 +57,8 @@ pub export fn proof_reachable_branches_pass() void {
     zkani.assert(x < 20, "x stays below 20");
 }
 
-/// Must-fail reachability: `zkani.cover` inside a called helper is unreachable
-/// under the caller's precondition and MUST still be caught.
+/// Must-fail reachability: `zkani.cover` inside a called helper is
+/// unreachable under the caller's precondition and must still be caught.
 pub export fn proof_helper_cover_unreachable_fail() void {
     const x = zkani.any(u32);
     zkani.assume(x < 50);

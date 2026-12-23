@@ -21,15 +21,21 @@ pub export fn proof_signed_overflow_fail() void {
     _ = sum;
 }
 
-/// Must-pass: checked arithmetic prevents both unsigned and signed overflow.
+/// Must-pass: checked arithmetic prevents unsigned and signed overflow.
 pub export fn proof_overflow_safe_pass() void {
     const u_a = zkani.any(u32);
     const u_b = zkani.any(u32);
     const u_sum, const u_ov = @addWithOverflow(u_a, u_b);
     if (u_ov == 0) {
-        zkani.assert(u_sum >= u_a and u_sum >= u_b, "non-overflowing unsigned sum is >= operands");
+        zkani.assert(
+            u_sum >= u_a and u_sum >= u_b,
+            "non-overflowing unsigned sum is >= operands",
+        );
     } else {
-        zkani.assert(u_a > std.math.maxInt(u32) - u_b, "overflow flag implies mathematical overflow");
+        zkani.assert(
+            u_a > std.math.maxInt(u32) - u_b,
+            "overflow flag implies mathematical overflow",
+        );
     }
 
     const s_a = zkani.any(i32);
@@ -37,7 +43,10 @@ pub export fn proof_overflow_safe_pass() void {
     zkani.assume(s_a >= -1000 and s_a <= 1000);
     zkani.assume(s_b >= -1000 and s_b <= 1000);
     const s_sum = s_a + s_b;
-    zkani.assert(s_sum >= -2000 and s_sum <= 2000, "bounded signed sum stays in range");
+    zkani.assert(
+        s_sum >= -2000 and s_sum <= 2000,
+        "bounded signed sum stays in range",
+    );
 
     zkani.cover(u_ov == 0);
     zkani.cover(u_ov != 0);

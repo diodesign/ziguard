@@ -37,10 +37,16 @@ pub export fn proof_slice_checked_pass() void {
     zkani.assume(start <= end);
     zkani.assume(end <= slice.len);
     const sub = slice[start..end];
-    zkani.assert(sub.len == end - start, "sub-slice length equals end - start");
+    zkani.assert(
+        sub.len == end - start,
+        "sub-slice length equals end - start",
+    );
 
     if (idx < sub.len) {
-        zkani.assert(sub[idx] == backing[start + idx], "sub-slice element matches backing array");
+        zkani.assert(
+            sub[idx] == backing[start + idx],
+            "sub-slice element matches backing array",
+        );
     }
 
     zkani.cover(sub.len == 0);

@@ -1,55 +1,61 @@
-# zkani Self-Test Suite
+# zkani self-test and integration suites
 
-Drift-prevention formal verification self-tests exercising `zkani.panic`
-(Zig 0.17.0 runtime safety hooks), `zkani.any`, `zkani.assume`, `zkani.assert`,
-`zkani.cover`, and CBMC 6.8.0 end-to-end (`zig build-obj -ofmt=c` ->
-`goto-cc -Wall -Wextra` -> `cbmc --json-ui`).
+This directory contains two verification suites:
 
-## Running the Suite
+- **Drift-prevention self-tests** (`run_self_tests.sh`, `runner.py`,
+  `cases.json`): exercises `zkani.panic`, `zkani.any`, `zkani.assume`,
+  `zkani.assert`, `zkani.cover`, and the C Bounded Model Checker (CBMC)
+  end-to-end across 34 must-pass and must-fail harnesses.
+- **CLI and downstream `build.zig` integration tests** (`cli_integration.py`):
+  exercises `zkani list`, `zkani verify`, `--json`, source-location mapping,
+  counterexample extraction, bloat detection, `riscv64-freestanding`, and an
+  external Zig `0.17.0` consumer project wired via `zkani.addVerifyStep`.
+
+## Running the suites
 
 ```bash
-# Run the full CBMC drift-prevention self-test suite directly:
-./tests/run_self_tests.sh
-
-# Or via the Zig build step:
+# Run both the CBMC drift-prevention suite and CLI integration tests:
 zig build self-test
 
-# Run native Zig comptime/unit tests (panic interface conformance & primitives):
-zig build test
+# Run only the 34-case CBMC drift-prevention self-test suite:
+./tests/run_self_tests.sh
+
+# Run native Zig unit tests (including SafeAllocator leak checks):
+zig build test --summary all
 ```
 
-All temporary `.c` and `.goto` build artifacts are written to an ephemeral
-directory under `/tmp/zkani-batch2-selftest-*` and removed on exit, leaving the
-repository clean.
+Both suites store temporary `.c`, `.goto`, and `--cache-dir` artifacts in
+ephemeral directories under `/tmp` that are deleted automatically on exit,
+leaving the repository clean.
 
-## Anti-Drift Enforcement Rules
+## Anti-drift enforcement rules
 
-`tests/run_self_tests.sh` enforces the following invariants on every run:
+`tests/runner.py` enforces these invariants on every run:
 
-1. **Zero compiler warnings**: every generated C file compiled with
-   `goto-cc -Wall -Wextra -include shim/zkani_cbmc_shim.h` must emit 0 warnings.
-2. **Zero hosted panic bloat**: generated C must never pull in
-   `debug_defaultPanic`, `Io_Threaded`, or `Dwarf_` symbols on either the
-   default host target or `-target x86_64-freestanding`.
-3. **Specific failure matching (must-fail cases)**: every must-fail verification
-   harness must exit `10` (never a compile error, timeout, or `no-body` failure)
-   and fail exclusively on its expected CBMC property/panic description.
-4. **Loud `--cover cover` enforcement**: CBMC 6.8.0 exits `0` on
-   `--cover cover` even when goals are `FAILED` (or when 0 goals exist). The
-   runner parses `--json-ui` with `--drop-unused-functions` (isolating sibling
-   harnesses in multi-proof files while still enforcing `zkani.cover` inside
-   called helper functions) and fails loudly if `totalGoals == 0` or any goal
-   is unsatisfied.
-5. **Bounded execution**: every `cbmc` invocation is wrapped in `timeout 60`.
+- **Zero compiler warnings**: every generated C file compiled with
+  `goto-cc -Wall -Wextra -include shim/zkani_cbmc_shim.h` emits zero warnings.
+- **Zero hosted panic bloat**: generated C never pulls in
+  `debug_defaultPanic`, `Io_Threaded`, or `Dwarf_` symbols on host or
+  `-target x86_64-freestanding`.
+- **Exact failure matching**: every must-fail verification harness exits `10`
+  (never a compile error, timeout, or `no-body` failure) and fails exclusively
+  on its expected CBMC property or panic description with
+  `--bounds-check --pointer-check --signed-overflow-check --div-by-zero-check
+  --unwinding-assertions`.
+- **Loud `--cover cover` enforcement**: the runner parses `--json-ui` with
+  `--drop-unused-functions` and fails loudly whenever `totalGoals == 0` or
+  any goal status is not `satisfied`.
+- **Bounded execution**: every `cbmc` invocation uses `timeout 60`.
 
-## Test Categories
+## Test inventory
 
 | File | Coverage |
 | --- | --- |
-| `tests/integer_overflow.zig` | Unsigned overflow (`must-fail`), signed overflow (`must-fail`), overflow-safe checked arithmetic (`must-pass` + cover). |
-| `tests/slice_bounds.zig` | Out-of-bounds slice indexing (`must-fail`), `start > end` sub-slicing (`must-fail`), bounds-checked slice access (`must-pass` + cover). |
-| `tests/runtime_panics.zig` | Null optional unwrap, `unreachable`, division by zero, `@panic`, and `std.debug.assert` — each with both `must-fail` (asserting exact panic reason) and guarded `must-pass` (+ cover) proofs. |
-| `tests/cover_reachability.zig` | Contradictory `assume` (`must-fail` cover), `zkani.cover(false)` (`must-fail` cover), unreachable branch (`must-fail` cover), unreachable `zkani.cover` inside a called helper (`must-fail` cover), zero-goal cover rejection (`must-fail` cover), and multi-harness reachable branches with helper cover (`must-pass` + 100% cover). |
-| `tests/unwind_bounds.zig` | Bounded loop verified with insufficient `--unwind 4` (`must-fail` on CBMC `unwinding assertion loop`) and sufficient `--unwind 10` (`must-pass` with `--unwinding-assertions` + cover). |
-| `tests/pointers_and_structs.zig` | Backing arrays (`zkani.any([N]T)`) with pointers/slices, regular/`packed`/`extern` structs, optionals, exhaustive/non-exhaustive enums, a 1024-variant exhaustive enum (`@setEvalBranchQuota` + `@fromBackingInt`), broken struct invariant (`must-fail`), and OOB pointer/slice write (`must-fail`). |
-| `examples/align_up_buggy.zig` & `examples/align_up_fixed.zig` | Batch 1 regressions verified on both default host target and `-target x86_64-freestanding` (plus freestanding spot-checks of `div_by_zero` and `oob_index`). |
+| `tests/cases.json` | Declarative manifest of all 34 drift-prevention self-test cases. |
+| `tests/integer_overflow.zig` | Unsigned overflow (`must-fail`), signed overflow (`must-fail`), checked arithmetic (`must-pass` + cover). |
+| `tests/slice_bounds.zig` | Out-of-bounds indexing (`must-fail`), `start > end` sub-slicing (`must-fail`), bounds-checked access (`must-pass` + cover). |
+| `tests/runtime_panics.zig` | Null unwrap, `unreachable`, division by zero, `@panic`, and `std.debug.assert` (`must-fail` and guarded `must-pass` pairs). |
+| `tests/cover_reachability.zig` | Contradictory `assume`, `cover(false)`, unreachable branch, unreachable helper cover, zero-goal rejection, and multi-harness isolation. |
+| `tests/unwind_bounds.zig` | Bounded loop with `--unwind 4` (`must-fail` unwinding assertion) and `--unwind 10` (`must-pass` + cover). |
+| `tests/pointers_and_structs.zig` | Backing arrays with pointers/slices, regular/`packed`/`extern` structs, optionals, 1024-variant exhaustive enum, broken invariant, and out-of-bounds (OOB) write. |
+| `tests/cli_integration.py` | End-to-end CLI verification, `--json` schema, mapped `.zig:line:col` counterexamples, bloat errors, and external `addVerifyStep` consumer tests. |
