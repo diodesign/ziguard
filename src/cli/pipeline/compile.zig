@@ -11,6 +11,7 @@ const args_mod = @import("../args.zig");
 const source_map = @import("../source_map.zig");
 const proc = @import("process.zig");
 pub const c_scan = @import("c_scan.zig");
+pub const target_mod = @import("target.zig");
 
 pub const MAX_SAFE_STEM_LEN = c_scan.MAX_SAFE_STEM_LEN;
 pub const parseZigEnvLibDir = c_scan.parseZigEnvLibDir;
@@ -41,6 +42,7 @@ pub const CompiledUnit = struct {
     c_path: []u8,
     goto_path: []u8,
     c_text: []u8,
+    layout: target_mod.TargetLayout,
     src_index: source_map.SourceIndex,
 
     pub fn deinit(self: *CompiledUnit, gpa: Allocator) void {
@@ -101,6 +103,15 @@ pub fn compileFileUnit(
     zig_file: []const u8,
     file_index: usize,
 ) !CompileOutcome {
+    const resolved_outcome = try target_mod.resolveTarget(gpa, io, cfg.target);
+    var resolved_target = switch (resolved_outcome) {
+        .ok => |rt| rt,
+        .err => |msg| return .{
+            .err = .{ .kind = .compile_error, .message = msg },
+        },
+    };
+    defer resolved_target.deinit(gpa);
+
     const safe_stem = try sanitizeStem(gpa, zig_file);
     defer gpa.free(safe_stem);
 
@@ -123,6 +134,7 @@ pub fn compileFileUnit(
         cfg,
         paths,
         cache_dir,
+        resolved_target.zig_triple,
         zig_file,
         c_path,
     )) |m| {
@@ -159,7 +171,14 @@ pub fn compileFileUnit(
         return .{ .err = .{ .kind = .bloat_error, .message = msg } };
     }
 
-    if (try runGotoCc(gpa, io, paths, c_path, goto_path)) |msg| {
+    if (try runGotoCc(
+        gpa,
+        io,
+        paths,
+        resolved_target.layout,
+        c_path,
+        goto_path,
+    )) |msg| {
         gpa.free(c_path);
         gpa.free(goto_path);
         gpa.free(c_text);
@@ -177,6 +196,7 @@ pub fn compileFileUnit(
         .c_path = c_path,
         .goto_path = goto_path,
         .c_text = c_text,
+        .layout = resolved_target.layout,
         .src_index = src_index,
     } };
 }
@@ -201,6 +221,7 @@ fn runZigBuildC(
     cfg: *const args_mod.ParsedArgs,
     paths: *const ResolvedPaths,
     cache_dir: []const u8,
+    zig_triple: []const u8,
     zig_file: []const u8,
     c_path: []const u8,
 ) !?[]u8 {
@@ -216,13 +237,12 @@ fn runZigBuildC(
         "zig",
         "build-obj",
         "-ofmt=c",
+        "-target",
+        zig_triple,
         "--cache-dir",
         cache_dir,
         cfg.optimize.zigFlag(),
     });
-    if (cfg.target) |t| {
-        try argv.appendSlice(gpa, &.{ "-target", t });
-    }
 
     // Root module imports `ziguard` and every `--dep` module.
     try argv.appendSlice(gpa, &.{ "--dep", "ziguard" });
@@ -282,6 +302,7 @@ fn runGotoCc(
     gpa: Allocator,
     io: Io,
     paths: *const ResolvedPaths,
+    layout: target_mod.TargetLayout,
     c_path: []const u8,
     goto_path: []const u8,
 ) !?[]u8 {
@@ -292,6 +313,11 @@ fn runGotoCc(
         "goto-cc",
         "-Wall",
         "-Wextra",
+        layout.data_model.widthFlag(),
+        layout.endian.flag(),
+        layout.data_model.gotoCcMacroPtrBits(),
+        layout.data_model.gotoCcMacroLongBits(),
+        layout.endian.gotoCcMacroBigEndian(),
         inc_flag,
         "-include",
         paths.shim_path,
@@ -360,4 +386,5 @@ fn fileExists(io: Io, path: []const u8) bool {
 test {
     std.testing.refAllDecls(@This());
     _ = @import("c_scan.zig");
+    _ = @import("target.zig");
 }

@@ -7,6 +7,7 @@ const std = @import("std");
 const Allocator = std.mem.Allocator;
 const Io = std.Io;
 const discover = @import("../discover.zig");
+pub const imports = @import("imports.zig");
 
 // Caps stem-collision candidates collected per C comment before
 // disambiguation; more than 8 identical module/function stems is unexpected.
@@ -47,7 +48,22 @@ pub const SourceIndex = struct {
         file_path: []const u8,
     ) !void {
         const src = try discover.readSourceFileZ(gpa, io, file_path);
+        const start_idx = self.files.items.len;
         try self.addSource(gpa, dep_name, is_root, file_path, src);
+        try imports.indexRelativeSubmodules(
+            self,
+            gpa,
+            io,
+            file_path,
+            start_idx,
+        );
+    }
+
+    pub fn hasFilePath(self: *const SourceIndex, path: []const u8) bool {
+        for (self.files.items) |f| {
+            if (std.mem.eql(u8, f.file_path, path)) return true;
+        }
+        return false;
     }
 
     /// Takes ownership of `owned_source` and frees it on error.
@@ -59,9 +75,29 @@ pub const SourceIndex = struct {
         file_path: []const u8,
         owned_source: [:0]u8,
     ) !void {
+        return self.addSourceWithStem(
+            gpa,
+            stemFromPath(file_path),
+            dep_name,
+            is_root,
+            file_path,
+            owned_source,
+        );
+    }
+
+    /// Takes ownership of `owned_source` and frees it on error.
+    pub fn addSourceWithStem(
+        self: *SourceIndex,
+        gpa: Allocator,
+        stem_str: []const u8,
+        dep_name: ?[]const u8,
+        is_root: bool,
+        file_path: []const u8,
+        owned_source: [:0]u8,
+    ) !void {
         errdefer gpa.free(owned_source);
 
-        const stem = try gpa.dupe(u8, stemFromPath(file_path));
+        const stem = try gpa.dupe(u8, stem_str);
         errdefer gpa.free(stem);
         const dup_dep: ?[]u8 = if (dep_name) |d| try gpa.dupe(u8, d) else null;
         errdefer if (dup_dep) |d| gpa.free(d);
@@ -370,4 +406,5 @@ test "resolveZigFunction disambiguates root vs dep stem collision via hint" {
 
 test {
     std.testing.refAllDecls(@This());
+    _ = @import("imports.zig");
 }

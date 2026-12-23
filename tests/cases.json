@@ -105,6 +105,19 @@
     "func": "proof_std_debug_assert_pass"
   },
   {
+    "kind": "verify_fail",
+    "label": "runtime_panics::intcast_oob",
+    "file": "tests/runtime_panics.zig",
+    "func": "proof_intcast_fail",
+    "expected_reason": "Zig panic: integer out of bounds"
+  },
+  {
+    "kind": "verify_pass",
+    "label": "runtime_panics::intcast_guarded",
+    "file": "tests/runtime_panics.zig",
+    "func": "proof_intcast_guarded_pass"
+  },
+  {
     "kind": "cover_fail",
     "label": "cover_reachability::vacuous_assume",
     "file": "tests/cover_reachability.zig",
@@ -181,6 +194,47 @@
     "file": "tests/pointers_and_structs.zig",
     "func": "proof_pointer_slice_oob_fail",
     "expected_reason": "Zig panic: index out of bounds"
+  },
+  {
+    "kind": "verify_fail",
+    "label": "pointers_and_structs::null_c_pointer_deref",
+    "file": "tests/pointers_and_structs.zig",
+    "func": "proof_null_c_ptr_fail",
+    "expected_reason": "dereference failure: pointer NULL",
+    "allowed_extra_reason": "dereference failure:"
+  },
+  {
+    "kind": "verify_pass",
+    "label": "pointers_and_structs::null_c_pointer_guarded",
+    "file": "tests/pointers_and_structs.zig",
+    "func": "proof_null_c_ptr_guarded_pass"
+  },
+  {
+    "kind": "verify_fail",
+    "label": "pointers_and_structs::cast_to_null",
+    "file": "tests/pointers_and_structs.zig",
+    "func": "proof_cast_to_null_fail",
+    "expected_reason": "Zig panic: cast causes pointer to be null"
+  },
+  {
+    "kind": "verify_pass",
+    "label": "pointers_and_structs::cast_to_null_guarded",
+    "file": "tests/pointers_and_structs.zig",
+    "func": "proof_cast_to_null_guarded_pass"
+  },
+  {
+    "kind": "verify_fail",
+    "label": "pointers_and_structs::dangling_stack_pointer",
+    "file": "tests/pointers_and_structs.zig",
+    "func": "proof_dangling_ptr_fail",
+    "expected_reason": "dereference failure: dead object",
+    "allowed_extra_reason": "dereference failure:"
+  },
+  {
+    "kind": "verify_pass",
+    "label": "pointers_and_structs::live_pointer_pass",
+    "file": "tests/pointers_and_structs.zig",
+    "func": "proof_live_ptr_pass"
   },
   {
     "kind": "verify_fail",

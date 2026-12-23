@@ -8,6 +8,7 @@ inside an ephemeral temporary directory that is always deleted on exit.
 
 from __future__ import annotations
 
+import ctypes
 import json
 import re
 import subprocess
@@ -43,6 +44,7 @@ class SelfTestRunner:
         self.lib_path = repo_root / "src" / "lib.zig"
         self.cache_dir = tmp_dir / "zig-cache"
         self.zig_lib_dir = discover_zig_lib_dir()
+        self.goto_layout_flags, self.cbmc_layout_flags = host_layout_flags()
         self.compiled_cache: dict[tuple[str, str | None], Path] = {}
         self.results: list[tuple[str, str, bool, str]] = []
 
@@ -98,6 +100,7 @@ class SelfTestRunner:
             "goto-cc",
             "-Wall",
             "-Wextra",
+            *self.goto_layout_flags,
             f"-I{self.zig_lib_dir}",
             "-include",
             str(self.shim_path),
@@ -136,7 +139,12 @@ class SelfTestRunner:
 
         try:
             goto_file = self.compile_zig_to_goto(rel_zig, target=target)
-            args = ["--function", func, *DEFAULT_VERIFY_FLAGS]
+            args = [
+                *self.cbmc_layout_flags,
+                "--function",
+                func,
+                *DEFAULT_VERIFY_FLAGS,
+            ]
             if unwind is not None:
                 args.extend(["--unwind", str(unwind)])
             args.append(str(goto_file))
@@ -157,7 +165,9 @@ class SelfTestRunner:
 
             detail = f"verify OK ({len(props)} properties)"
             if check_cover:
-                covered, total = run_cover_check(goto_file, func, unwind)
+                covered, total = run_cover_check(
+                    goto_file, func, unwind, self.cbmc_layout_flags
+                )
                 detail += f", cover OK ({covered}/{total} goals)"
 
             self.results.append((label, "MUST-PASS", True, detail))
@@ -174,7 +184,12 @@ class SelfTestRunner:
 
         try:
             goto_file = self.compile_zig_to_goto(rel_zig, target=target)
-            args = ["--function", func, *DEFAULT_VERIFY_FLAGS]
+            args = [
+                *self.cbmc_layout_flags,
+                "--function",
+                func,
+                *DEFAULT_VERIFY_FLAGS,
+            ]
             if unwind is not None:
                 args.extend(["--unwind", str(unwind)])
             args.append(str(goto_file))
@@ -202,6 +217,7 @@ class SelfTestRunner:
                     f"{prop.get('description')}"
                 )
 
+            allowed_extra = case.get("allowed_extra_reason")
             matched = [
                 p
                 for p in failed
@@ -213,6 +229,10 @@ class SelfTestRunner:
                 for p in failed
                 if expected not in (p.get("description") or "")
                 and expected not in (p.get("property") or "")
+                and not (
+                    allowed_extra
+                    and allowed_extra in (p.get("description") or "")
+                )
             ]
             if not matched or unexpected:
                 actual = "; ".join(
@@ -225,8 +245,15 @@ class SelfTestRunner:
                 )
 
             hit = matched[0]
+            trace = hit.get("trace")
+            if not isinstance(trace, list) or len(trace) == 0:
+                raise RuntimeError(
+                    f"missing concrete counterexample trace for "
+                    f"[{hit.get('property')}]"
+                )
             detail = (
-                f"caught [{hit.get('property')}] '{hit.get('description')}'"
+                f"caught [{hit.get('property')}] '{hit.get('description')}' "
+                f"({len(trace)} trace steps)"
             )
             self.results.append((label, "MUST-FAIL", True, detail))
         except Exception as exc:
@@ -243,6 +270,7 @@ class SelfTestRunner:
         try:
             goto_file = self.compile_zig_to_goto(rel_zig, target=target)
             cover_args = [
+                *self.cbmc_layout_flags,
                 "--drop-unused-functions",
                 "--cover",
                 "cover",
@@ -298,6 +326,34 @@ class SelfTestRunner:
             self.check_cover_fail(case)
         else:
             raise RuntimeError(f"unknown self-test case kind: {kind}")
+
+
+def host_layout_flags() -> tuple[list[str], list[str]]:
+    ptr_bits = ctypes.sizeof(ctypes.c_void_p) * 8
+    long_bits = ctypes.sizeof(ctypes.c_long) * 8
+    is_big = sys.byteorder == "big"
+    width_flag = "--64" if ptr_bits == 64 else "--32"
+    if ptr_bits == 64 and long_bits == 64:
+        model_flag = "--LP64"
+    elif ptr_bits == 64 and long_bits == 32:
+        model_flag = "--LLP64"
+    elif ptr_bits == 32 and long_bits == 32:
+        model_flag = "--ILP32"
+    else:
+        raise RuntimeError(
+            f"unsupported host ABI: ptr={ptr_bits}, long={long_bits}"
+        )
+    endian_flag = "--big-endian" if is_big else "--little-endian"
+    big_val = 1 if is_big else 0
+    goto_flags = [
+        width_flag,
+        endian_flag,
+        f"-DZIGUARD_EXPECT_PTR_BITS={ptr_bits}",
+        f"-DZIGUARD_EXPECT_LONG_BITS={long_bits}",
+        f"-DZIGUARD_EXPECT_BIG_ENDIAN={big_val}",
+    ]
+    cbmc_flags = [width_flag, model_flag, endian_flag]
+    return goto_flags, cbmc_flags
 
 
 def discover_zig_lib_dir() -> str:
@@ -364,9 +420,13 @@ def extract_cover_summary(
 
 
 def run_cover_check(
-    goto_file: Path, func: str, unwind: int | None
+    goto_file: Path,
+    func: str,
+    unwind: int | None,
+    layout_flags: list[str],
 ) -> tuple[int, int]:
     cover_args = [
+        *layout_flags,
         "--drop-unused-functions",
         "--cover",
         "cover",

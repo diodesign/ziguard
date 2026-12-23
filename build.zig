@@ -18,11 +18,13 @@ const Layout = struct {
     pub const cli_c_scan = "src/cli/pipeline/c_scan.zig";
     pub const cli_cover = "src/cli/pipeline/cover.zig";
     pub const cli_process = "src/cli/pipeline/process.zig";
+    pub const cli_target = "src/cli/pipeline/target.zig";
     pub const cli_verdict = "src/cli/pipeline/verdict.zig";
     pub const cli_cbmc = "src/cli/cbmc.zig";
     pub const cli_cbmc_trace = "src/cli/cbmc/trace.zig";
     pub const cli_source_map = "src/cli/source_map.zig";
     pub const cli_source_map_index = "src/cli/source_map/index.zig";
+    pub const cli_source_map_imports = "src/cli/source_map/imports.zig";
     pub const cli_counterexample = "src/cli/counterexample.zig";
     pub const cli_discover = "src/cli/discover.zig";
 
@@ -60,6 +62,7 @@ const Layout = struct {
     pub const test_unwind_bounds = "tests/unwind_bounds.zig";
     pub const test_pointers_and_structs = "tests/pointers_and_structs.zig";
     pub const cli_integration_script = "tests/cli.py";
+    pub const hardening_integration_script = "tests/hardening.py";
     pub const consumer_integration_script = "tests/consumer.py";
     pub const examples_integration_script = "tests/examples.py";
 };
@@ -264,11 +267,13 @@ fn wireVerifySteps(
         b.path(Layout.cli_cbmc_trace),
         b.path(Layout.cli_source_map),
         b.path(Layout.cli_source_map_index),
+        b.path(Layout.cli_source_map_imports),
         b.path(Layout.cli_counterexample),
         b.path(Layout.cli_compile),
         b.path(Layout.cli_c_scan),
         b.path(Layout.cli_cover),
         b.path(Layout.cli_process),
+        b.path(Layout.cli_target),
         b.path(Layout.cli_verdict),
     };
     const pipeline_dep = [_]ModuleImport{
@@ -402,6 +407,7 @@ fn wireSelfTestSteps(
     run_cli_e2e.step.dependOn(b.getInstallStep());
     run_cli_e2e.addFileArg(python_exe);
     run_cli_e2e.addFileArg(b.path(Layout.cli_integration_script));
+    run_cli_e2e.addFileInput(b.path(Layout.hardening_integration_script));
     run_cli_e2e.addFileInput(b.path(Layout.consumer_integration_script));
     run_cli_e2e.addFileInput(cli_exe.getEmittedBin());
     run_cli_e2e.addFileArg(installed_cli);

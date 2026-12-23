@@ -91,3 +91,25 @@ pub export fn proof_std_debug_assert_pass() void {
     ziguard.cover(x == 0);
     ziguard.cover(x == 999);
 }
+
+/// Must-fail: narrowing `@intCast` without a range check triggers
+/// `integerOutOfBounds`.
+pub export fn proof_intcast_fail() void {
+    const x = ziguard.any(u32);
+    const narrowed: u8 = @intCast(x);
+    _ = narrowed;
+}
+
+/// Must-pass: range-checked `@intCast` preserves the exact value without
+/// panicking.
+pub export fn proof_intcast_guarded_pass() void {
+    const x = ziguard.any(u32);
+    ziguard.assume(x <= 255);
+    const narrowed: u8 = @intCast(x);
+    ziguard.assert(
+        @as(u32, narrowed) == x,
+        "guarded @intCast preserves original value",
+    );
+    ziguard.cover(narrowed == 0);
+    ziguard.cover(narrowed == 255);
+}

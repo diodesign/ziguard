@@ -21,11 +21,17 @@ Core anti-drift guarantees enabled by default:
 - **Loud reachability checks**: `ziguard verify` enforces CBMC `--cover cover`
   with `--drop-unused-functions` by default and fails if zero `ziguard.cover`
   goals exist or any goal is unreachable.
-- **Strict safety flags**: Every verification run passes `--bounds-check`,
-  `--pointer-check`, `--signed-overflow-check`, `--div-by-zero-check`, and
-  `--unwinding-assertions`, and rejects `no-body` failures loudly.
+- **Strict safety flags and matched target layouts**: Every verification run
+  passes explicit target layout flags (`-target`, `--64`/`--32`,
+  `--LP64`/`--LLP64`/`--ILP32`, `--little-endian`/`--big-endian`, plus
+  compile-time `_Static_assert` guards in `shim/cbmc.h`), enables
+  `--bounds-check`, `--pointer-check`, `--signed-overflow-check`,
+  `--div-by-zero-check`, and `--unwinding-assertions`, and rejects `no-body`
+  or cross-ABI/cross-endianness mismatches loudly.
 - **Zig source mapping**: Failure reports and counterexample traces map back
-  to original `.zig` `file:line:col` locations and Zig variable names.
+  to original `.zig` `file:line:col` locations (including relative
+  `@import("...zig")` submodules), preserve custom `ziguard.assert` messages,
+  and report Zig variable names.
 
 ## Prerequisites
 

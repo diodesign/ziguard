@@ -15,6 +15,7 @@ pub const counterexample = @import("counterexample.zig");
 pub const compile = @import("pipeline/compile.zig");
 pub const cover = @import("pipeline/cover.zig");
 pub const process = @import("pipeline/process.zig");
+pub const target = @import("pipeline/target.zig");
 pub const verdict = @import("pipeline/verdict.zig");
 
 const args_mod = args;
@@ -169,6 +170,9 @@ fn verifySingleHarness(
     try argv.appendSlice(gpa, &.{
         "cbmc",
         "--json-ui",
+        unit.layout.data_model.widthFlag(),
+        unit.layout.data_model.cbmcModelFlag(),
+        unit.layout.endian.flag(),
         "--function",
         harness.name,
         "--bounds-check",
@@ -272,11 +276,29 @@ fn buildFailureResult(
     harness: discover.Harness,
     parsed: *const cbmc.VerifyParseResult,
 ) !HarnessResult {
-    const reason = if (parsed.first_description.len > 0)
+    const base_reason = if (parsed.first_description.len > 0)
         parsed.first_description
     else
         "CBMC verification failed";
 
+    var enriched: ?[]u8 = null;
+    defer if (enriched) |e| gpa.free(e);
+    if (std.mem.eql(u8, base_reason, "ziguard.assert failed")) {
+        if (try cex.extractAssertMessage(
+            gpa,
+            unit.c_text,
+            unit.c_path,
+            parsed.trace.items,
+        )) |custom_msg| {
+            defer gpa.free(custom_msg);
+            enriched = try gpa.print(
+                "ziguard.assert failed: {s}",
+                .{custom_msg},
+            );
+        }
+    }
+
+    const reason = enriched orelse base_reason;
     var res = try makeErrorResult(gpa, harness, .failed, reason);
     errdefer res.deinit(gpa);
     res.properties_checked = parsed.total_properties;
@@ -355,5 +377,6 @@ test {
     _ = @import("pipeline/compile.zig");
     _ = @import("pipeline/cover.zig");
     _ = @import("pipeline/process.zig");
+    _ = @import("pipeline/target.zig");
     _ = @import("pipeline/verdict.zig");
 }

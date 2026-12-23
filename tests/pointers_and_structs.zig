@@ -154,3 +154,76 @@ pub export fn proof_pointer_slice_oob_fail() void {
     const elem_ptr: *u32 = &slice[idx];
     elem_ptr.* = 0;
 }
+
+/// Must-fail: dereferencing a nullable C pointer without checking for null
+/// is caught by CBMC `--pointer-check`.
+pub export fn proof_null_c_ptr_fail() void {
+    const flag = ziguard.any(bool);
+    var val: u32 = 42;
+    const ptr: [*c]u32 = if (flag) &val else null;
+    const loaded = ptr[0];
+    _ = loaded;
+}
+
+/// Must-pass: checking a C pointer for null before dereferencing is safe.
+pub export fn proof_null_c_ptr_guarded_pass() void {
+    const flag = ziguard.any(bool);
+    var val = ziguard.any(u32);
+    const ptr: [*c]u32 = if (flag) &val else null;
+    if (ptr != null) {
+        ziguard.assert(ptr[0] == val, "non-null C pointer reads val");
+    }
+    ziguard.cover(ptr == null);
+    ziguard.cover(ptr != null);
+}
+
+/// Must-fail: converting a potentially zero address to a non-null pointer via
+/// `@ptrFromInt` triggers `ziguard.panic.castToNull`.
+pub export fn proof_cast_to_null_fail() void {
+    const addr = ziguard.any(usize);
+    ziguard.assume(addr <= 4096);
+    const aligned = addr & ~@as(usize, 3);
+    const ptr: *u32 = @ptrFromInt(aligned);
+    _ = ptr;
+}
+
+/// Must-pass: rejecting address 0 before `@ptrFromInt` avoids `castToNull`.
+pub export fn proof_cast_to_null_guarded_pass() void {
+    const addr = ziguard.any(usize);
+    ziguard.assume(addr >= 4 and addr <= 4096);
+    const aligned = addr & ~@as(usize, 3);
+    const ptr: *u32 = @ptrFromInt(aligned);
+    ziguard.assert(@intFromPtr(ptr) == aligned, "non-null round-trip");
+    ziguard.cover(aligned == 4);
+    ziguard.cover(aligned == 4096);
+}
+
+noinline fn escapeStackSlot(out: *?*u32) void {
+    var local: u32 = 123;
+    out.* = &local;
+}
+
+/// Must-fail: dereferencing an escaped pointer to an expired stack frame is
+/// caught by CBMC `--pointer-check` (`dereference failure: dead object`).
+pub export fn proof_dangling_ptr_fail() void {
+    var slot: ?*u32 = null;
+    escapeStackSlot(&slot);
+    const loaded = slot.?.*;
+    _ = loaded;
+}
+
+noinline fn bindLiveSlot(target: *u32, out: *?*u32) void {
+    target.* = 123;
+    out.* = target;
+}
+
+/// Must-pass: dereferencing a pointer bound to caller-owned live storage
+/// succeeds and preserves the written value.
+pub export fn proof_live_ptr_pass() void {
+    var backing = ziguard.any(u32);
+    var slot: ?*u32 = null;
+    bindLiveSlot(&backing, &slot);
+    const loaded = slot.?.*;
+    ziguard.assert(loaded == 123 and backing == 123, "live storage matches");
+    ziguard.cover(slot != null);
+}

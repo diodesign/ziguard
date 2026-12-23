@@ -6,6 +6,8 @@
 //!    failure, `no-body`, tool error, non-zero exit, unsatisfied cover goal,
 //!    or disallowed zero-goal cover — with 100% `ziguard.cover` reachability.
 //! 3. `cbmc.trace.isNoiseLhs` never panics and filters internal CBMC symbols.
+//! 4. `target.classifyLayout` and `target.checkHostCompat` reject every
+//!    pointer-width, C-data-model, and byte-order mismatch loudly.
 
 const std = @import("std");
 const ziguard = @import("ziguard");
@@ -15,6 +17,7 @@ pub const panic = ziguard.panic;
 
 const verdict = pipeline.verdict;
 const process = pipeline.process;
+const target = pipeline.target;
 const trace = pipeline.cbmc.trace;
 
 const MAX_LHS_BUF: usize = 14;
@@ -170,4 +173,61 @@ pub export fn proof_noise_lhs_filter_safety() void {
 
     ziguard.cover(noisy);
     ziguard.cover(!noisy and len > 0);
+}
+
+pub export fn proof_target_layout_soundness() void {
+    const ptr_bits = ziguard.any(u16);
+    const long_bits = ziguard.any(u16);
+    const int_bits = ziguard.any(u16);
+    const is_big = ziguard.any(bool);
+
+    const layout = target.classifyLayout(ptr_bits, long_bits, int_bits, is_big);
+    if (layout) |lay| {
+        ziguard.assert(int_bits == 32, "supported models have 32-bit C int");
+        ziguard.assert(
+            lay.data_model.ptrBits() == ptr_bits,
+            "classified model preserves exact pointer bit width",
+        );
+        ziguard.assert(
+            lay.data_model.longBits() == long_bits,
+            "classified model preserves exact C long bit width",
+        );
+        ziguard.assert(
+            (lay.endian == .big) == is_big,
+            "classified layout preserves exact byte order",
+        );
+    } else {
+        const supported = int_bits == 32 and
+            ((ptr_bits == 64 and (long_bits == 64 or long_bits == 32)) or
+                (ptr_bits == 32 and long_bits == 32));
+        ziguard.assert(
+            !supported,
+            "every LP64/LLP64/ILP32 triple is classified",
+        );
+    }
+
+    const req = ziguard.any(target.TargetLayout);
+    const host = ziguard.any(target.TargetLayout);
+    const compat = target.checkHostCompat(req, host);
+    const exact_match = req.data_model == host.data_model and
+        req.endian == host.endian;
+    ziguard.assert(
+        (compat == .ok) == exact_match,
+        "checkHostCompat passes iff data model and endianness match exactly",
+    );
+    if (req.data_model.ptrBits() != host.data_model.ptrBits()) {
+        ziguard.assert(
+            compat == .ptr_width_mismatch,
+            "pointer width divergence is classified accurately",
+        );
+    }
+
+    ziguard.cover(layout != null and layout.?.data_model == .lp64);
+    ziguard.cover(layout != null and layout.?.data_model == .llp64);
+    ziguard.cover(layout != null and layout.?.data_model == .ilp32);
+    ziguard.cover(layout == null);
+    ziguard.cover(compat == .ok);
+    ziguard.cover(compat == .ptr_width_mismatch);
+    ziguard.cover(compat == .data_model_mismatch);
+    ziguard.cover(compat == .endian_mismatch);
 }

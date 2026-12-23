@@ -23,6 +23,40 @@
 #include <stdint.h>
 
 /*
+ * 0. Compile-time target layout guards:
+ *    When ziguard invokes `goto-cc`, it passes the resolved Zig target's
+ *    pointer width, C `long` width, and byte order via `-DZIGUARD_EXPECT_*`.
+ *    These static assertions fail compilation immediately if the host C
+ *    preprocessor or `goto-cc` data model diverges from Zig's target layout.
+ */
+#ifdef ZIGUARD_EXPECT_PTR_BITS
+_Static_assert(
+    sizeof(void *) * 8 == ZIGUARD_EXPECT_PTR_BITS &&
+        sizeof(uintptr_t) * 8 == ZIGUARD_EXPECT_PTR_BITS,
+    "ziguard target layout mismatch: pointer/uintptr_t width");
+#endif
+#ifdef ZIGUARD_EXPECT_LONG_BITS
+_Static_assert(
+    sizeof(long) * 8 == ZIGUARD_EXPECT_LONG_BITS,
+    "ziguard target layout mismatch: C long width");
+#endif
+#ifdef ZIGUARD_EXPECT_BIG_ENDIAN
+#if defined(__BYTE_ORDER__) && defined(__ORDER_BIG_ENDIAN__) && \
+    defined(__ORDER_LITTLE_ENDIAN__)
+_Static_assert(
+    ((__BYTE_ORDER__ == __ORDER_BIG_ENDIAN__) ? 1 : 0) ==
+        ZIGUARD_EXPECT_BIG_ENDIAN,
+    "ziguard target layout mismatch: byte order (endianness)");
+#elif defined(_MSC_VER)
+_Static_assert(
+    0 == ZIGUARD_EXPECT_BIG_ENDIAN,
+    "ziguard target layout mismatch: MSVC targets are little-endian");
+#else
+#error "ziguard cannot verify target endianness without __BYTE_ORDER__"
+#endif
+#endif
+
+/*
  * 1. CBMC built-in verification primitives.
  *    Explicit prototypes prevent implicit-declaration warnings when compiling
  *    via `goto-cc -include`.

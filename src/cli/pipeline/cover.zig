@@ -61,6 +61,9 @@ pub fn runCoverPass(
     try argv.appendSlice(gpa, &.{
         "cbmc",
         "--json-ui",
+        unit.layout.data_model.widthFlag(),
+        unit.layout.data_model.cbmcModelFlag(),
+        unit.layout.endian.flag(),
         "--drop-unused-functions",
         "--cover",
         "cover",

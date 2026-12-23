@@ -78,14 +78,18 @@ unverified code path, or an unchecked error is a P0 security defect.
   loop and queue, enforce an explicit timeout on every CBMC invocation, and
   cap captured `stdout` and `stderr` sizes so runaway traces cannot exhaust
   host memory.
-- **Zero silent false passes**: Always pass `--bounds-check --pointer-check
+- **Zero silent false passes**: Always pass explicit target layout flags
+  (`-target`, `--64`/`--32`, `--LP64`/`--LLP64`/`--ILP32`,
+  `--little-endian`/`--big-endian`, and `-DZIGUARD_EXPECT_*` compile-time
+  `_Static_assert` guards) plus `--bounds-check --pointer-check
   --signed-overflow-check --div-by-zero-check --unwinding-assertions` to
-  CBMC. Reject `no-body` failures, parse errors, timeouts, and non-zero exit
-  codes loudly. Enforce `--drop-unused-functions --cover cover --json-ui`
-  loudly, failing whenever `totalGoals == 0` or `goalsCovered != totalGoals`
-  while cover checking is enabled. Detect accidental hosted panic bloat
-  (`debug_defaultPanic`, `Io_Threaded`, `Dwarf_`) and emit an actionable
-  diagnostic reminding users to add `pub const panic = ziguard.panic;`.
+  CBMC. Reject incompatible cross-ABI or cross-endianness targets, `no-body`
+  failures, parse errors, timeouts, and non-zero exit codes loudly. Enforce
+  `--drop-unused-functions --cover cover --json-ui` loudly, failing whenever
+  `totalGoals == 0` or `goalsCovered != totalGoals` while cover checking is
+  enabled. Detect accidental hosted panic bloat (`debug_defaultPanic`,
+  `Io_Threaded`, `Dwarf_`) and emit an actionable diagnostic reminding users
+  to add `pub const panic = ziguard.panic;`.
 - **Supply-chain and source hygiene**: Allow zero backdoors, zero hidden
   bypasses, zero outbound network calls, and zero hidden Unicode
   bidirectional control characters (`U+200B..U+200F`, `U+202A..U+202E`,

@@ -249,7 +249,11 @@ def test_standalone_showcase(ziguard: str, repo: Path) -> None:
     assert buggy_demo.returncode == 1
     row = json.loads(buggy_demo.stdout)["results"][0]
     assert row["status"] == "fail", row
-    assert_contains(row["reason"], "ziguard.assert failed", "showcase_buggy")
+    assert_contains(
+        row["reason"],
+        "ziguard.assert failed: adjacent split ranges must not overlap",
+        "showcase_buggy",
+    )
     assert (
         row["location"]["file"]
         == "examples/showcase/proofs/buggy_demo.zig"

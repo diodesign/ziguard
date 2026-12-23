@@ -10,6 +10,7 @@ const cbmc = @import("cbmc.zig");
 const source_map = @import("source_map.zig");
 
 pub const MAX_COUNTEREXAMPLE_VARS: usize = 32;
+const MAX_ASSERT_MSG_BYTES: usize = 256;
 const HEX_DISPLAY_MIN: u64 = 16;
 
 pub const CounterexampleVar = struct {
@@ -171,6 +172,111 @@ pub fn lineAssignsLhs(raw_line: []const u8, lhs: []const u8) bool {
     return rest[0] == '=' or rest[0] == '.' or rest[0] == '[';
 }
 
+/// Resolves the custom Zig string literal passed to `ziguard.assert(cond, msg)`
+/// from the emitted C file when a `ziguard_assert` check fails.
+/// Returns `null` if `msg` is dynamic or cannot be recovered cleanly.
+pub fn extractAssertMessage(
+    gpa: Allocator,
+    c_text: []const u8,
+    c_path: []const u8,
+    trace: []const cbmc.TraceEvent,
+) !?[]u8 {
+    var anon_sym: ?[]const u8 = null;
+
+    var i: usize = trace.len;
+    while (i > 0) {
+        i -= 1;
+        const ev = trace[i];
+        if (ev.step_type == .assignment and
+            std.mem.eql(u8, ev.function, "ziguard_assert") and
+            std.mem.eql(u8, ev.lhs, "msg_ptr"))
+        {
+            if (extractAnonIdent(ev.value_data)) |sym| {
+                anon_sym = sym;
+                break;
+            }
+        }
+    }
+
+    var c_lines: std.ArrayList([]const u8) = .empty;
+    defer c_lines.deinit(gpa);
+    if (anon_sym == null) {
+        try source_map.splitLines(gpa, c_text, &c_lines);
+        var j: usize = trace.len;
+        while (j > 0) {
+            j -= 1;
+            const ev = trace[j];
+            if (ev.line == 0 or ev.line > c_lines.items.len) continue;
+            if (!source_map.isUserTraceFrame(ev.file, ev.function, c_path)) {
+                continue;
+            }
+            const line = c_lines.items[ev.line - 1];
+            if (std.mem.indexOf(u8, line, "ziguard_assert(") == null) continue;
+            if (extractAnonIdent(line)) |sym| {
+                anon_sym = sym;
+                break;
+            }
+        }
+    }
+
+    const sym = anon_sym orelse return null;
+    return try lookupAnonCString(gpa, c_text, sym);
+}
+
+fn extractAnonIdent(text: []const u8) ?[]const u8 {
+    const start = std.mem.indexOf(u8, text, "__anon_") orelse return null;
+    var end = start + "__anon_".len;
+    while (end < text.len and text[end] >= '0' and text[end] <= '9') {
+        end += 1;
+    }
+    if (end == start + "__anon_".len) return null;
+    return text[start..end];
+}
+
+fn lookupAnonCString(
+    gpa: Allocator,
+    c_text: []const u8,
+    sym: []const u8,
+) !?[]u8 {
+    const marker = try gpa.print("const {s} = {{\"", .{sym});
+    defer gpa.free(marker);
+    const pos = std.mem.indexOf(u8, c_text, marker) orelse return null;
+    const raw = c_text[pos + marker.len ..];
+
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(gpa);
+
+    var idx: usize = 0;
+    while (idx < raw.len and
+        out.items.len < MAX_ASSERT_MSG_BYTES) : (idx += 1)
+    {
+        const ch = raw[idx];
+        if (ch == '"') break;
+        if (ch == '\\' and idx + 1 < raw.len) {
+            idx += 1;
+            const esc = raw[idx];
+            const decoded: u8 = switch (esc) {
+                'n' => ' ',
+                'r' => continue,
+                't' => ' ',
+                '"' => '"',
+                '\\' => '\\',
+                else => esc,
+            };
+            try out.append(gpa, decoded);
+            continue;
+        }
+        if (ch < 0x20 or ch == 0x7f) continue;
+        try out.append(gpa, ch);
+    }
+
+    if (out.items.len == 0) {
+        out.deinit(gpa);
+        return null;
+    }
+    return try out.toOwnedSlice(gpa);
+}
+
 test "extractCounterexampleVars correlates dbg_var_val and avoids clobber" {
     var safe = std.heap.SafeAllocator.init(std.heap.page_allocator, .{});
     {
@@ -260,6 +366,33 @@ test "extractCounterexampleVars correlates dbg_var_val and avoids clobber" {
         );
         try std.testing.expectEqualStrings("helper.addr", vars.items[2].name);
         try std.testing.expectEqualStrings("99 (0x63)", vars.items[2].value);
+
+        const assert_c =
+            \\static struct arr_13s const __anon_42 = {"sum must wrap"};
+            \\void proof_a(void) {
+            \\ ziguard_assert(t0, ((uint8_t const *)&__anon_42), 13ul);
+            \\}
+        ;
+        var assert_trace = [_]cbmc.TraceEvent{
+            .{
+                .step_type = .assignment,
+                .file = @constCast("shim/cbmc.h"),
+                .function = @constCast("ziguard_assert"),
+                .line = 140,
+                .lhs = @constCast("msg_ptr"),
+                .value_data = @constCast("__anon_42.array"),
+                .callee = @constCast(""),
+                .reason = @constCast(""),
+            },
+        };
+        const msg = (try extractAssertMessage(
+            gpa,
+            assert_c,
+            "/tmp/demo.c",
+            &assert_trace,
+        )).?;
+        defer gpa.free(msg);
+        try std.testing.expectEqualStrings("sum must wrap", msg);
     }
     try std.testing.expectEqual(@as(usize, 0), safe.deinit());
 }
