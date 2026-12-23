@@ -45,4 +45,9 @@ pub fn build(b: *std.Build) void {
     const test_step = b.step("test", "Run unit tests");
     test_step.dependOn(&run_lib_tests.step);
     test_step.dependOn(&run_cli_tests.step);
+
+    const run_self_tests = b.addSystemCommand(&.{ "bash", "tests/run_self_tests.sh" });
+    run_self_tests.setCwd(b.path("."));
+    const self_test_step = b.step("self-test", "Run the CBMC drift-prevention self-test suite");
+    self_test_step.dependOn(&run_self_tests.step);
 }

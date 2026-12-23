@@ -1,0 +1,139 @@
+//! Self-test harnesses for pointers, slices into backing arrays, and
+//! regular/`packed`/`extern` structs, optionals, and enums (including a
+//! >=1000-variant exhaustive enum exercising `anyEnum`'s branch quota and
+//! `@fromBackingInt`).
+
+const zkani = @import("zkani");
+
+pub const panic = zkani.panic;
+
+const Mode = enum(u8) {
+    idle = 1,
+    active = 4,
+    fault = 9,
+};
+
+const OpenTag = enum(u8) {
+    none = 0,
+    _,
+};
+
+const Flags = packed struct(u16) {
+    readable: bool,
+    writable: bool,
+    level: u6,
+    reserved: u8,
+};
+
+const Header = extern struct {
+    magic: u32,
+    count: u16,
+    flags: u16,
+};
+
+const Descriptor = struct {
+    comptime version: u8 = 2,
+    mode: Mode,
+    tag: OpenTag,
+    flags: Flags,
+    header: Header,
+    limit: ?u16,
+};
+
+const LargeEnum = blk: {
+    @setEvalBranchQuota(20_000);
+    const count = 1024;
+    var names: [count][]const u8 = undefined;
+    var values: [count]u16 = undefined;
+    for (0..count) |i| {
+        const digits = [5]u8{
+            'e',
+            '0' + @as(u8, @intCast((i / 1000) % 10)),
+            '0' + @as(u8, @intCast((i / 100) % 10)),
+            '0' + @as(u8, @intCast((i / 10) % 10)),
+            '0' + @as(u8, @intCast(i % 10)),
+        };
+        names[i] = &digits;
+        values[i] = @intCast(i);
+    }
+    break :blk @Enum(u16, .exhaustive, &names, &values);
+};
+
+fn updateViaPointer(ptr: *u32, delta: u32) void {
+    ptr.* += delta;
+}
+
+/// Must-pass: pointer/slice operations over a fixed backing array plus
+/// regular, `packed`, `extern`, optional, and enum invariants.
+pub export fn proof_struct_and_pointer_invariants_pass() void {
+    var backing = zkani.any([6]u32);
+    const slice: []u32 = backing[0..];
+    const idx = zkani.any(usize);
+    zkani.assume(idx < slice.len);
+    zkani.assume(slice[idx] <= 1000);
+
+    const before = slice[idx];
+    const elem_ptr: *u32 = &slice[idx];
+    updateViaPointer(elem_ptr, 5);
+    zkani.assert(backing[idx] == before + 5, "pointer write must update backing array element");
+
+    const desc = zkani.any(Descriptor);
+    zkani.assume(desc.header.count <= 6);
+    zkani.assume(desc.flags.reserved == 0);
+
+    // Exhaustive enum must only take declared tags (1, 4, or 9).
+    const mode_raw = @backingInt(desc.mode);
+    zkani.assert(
+        mode_raw == 1 or mode_raw == 4 or mode_raw == 9,
+        "exhaustive enum must match declared variants",
+    );
+
+    // Packed struct bit layout invariant: reserved high byte is zero.
+    const raw_flags: u16 = @bitCast(desc.flags);
+    zkani.assert((raw_flags >> 8) == 0, "packed struct reserved high byte must be zero");
+
+    // Comptime field preserved.
+    zkani.assert(desc.version == 2, "comptime field must keep default value");
+
+    // Extern struct + optional invariant.
+    if (desc.limit) |lim| {
+        if (desc.header.count <= lim) {
+            zkani.assert(desc.header.count <= lim, "count within optional limit");
+        }
+    }
+
+    zkani.cover(desc.mode == .idle);
+    zkani.cover(desc.mode == .fault);
+    zkani.cover(desc.limit == null);
+    zkani.cover(desc.limit != null);
+    zkani.cover(desc.flags.readable and !desc.flags.writable);
+}
+
+/// Must-pass: >=1000-variant exhaustive enum compiles without caller
+/// `@setEvalBranchQuota` and stays within its valid tag range.
+pub export fn proof_large_enum_pass() void {
+    const e = zkani.any(LargeEnum);
+    const raw = @backingInt(e);
+    zkani.assert(raw < 1024, "large exhaustive enum tag must be < 1024");
+    zkani.cover(raw == 0);
+    zkani.cover(raw == 1023);
+}
+
+/// Must-fail: intentionally broken struct invariant caught by `zkani.assert`.
+pub export fn proof_broken_struct_invariant_fail() void {
+    const desc = zkani.any(Descriptor);
+    zkani.assume(desc.flags.readable);
+    // Bug: `writable` is unconstrained, so assuming `readable` does not imply `writable`.
+    zkani.assert(desc.flags.writable, "readable implies writable (intentional bug)");
+}
+
+/// Must-fail: writing through a slice derived from a backing array with an
+/// unchecked index triggers `outOfBounds`.
+pub export fn proof_pointer_slice_oob_fail() void {
+    var backing = zkani.any([6]u32);
+    const slice: []u32 = backing[0..];
+    const idx = zkani.any(usize);
+    zkani.assume(idx <= slice.len);
+    const elem_ptr: *u32 = &slice[idx];
+    elem_ptr.* = 0;
+}

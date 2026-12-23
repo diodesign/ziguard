@@ -10,8 +10,9 @@
  * definitions are intentionally not gated on `#ifdef __CPROVER__`.)
  *
  * Proof harnesses should declare `pub const panic = zkani.panic;` in their root
- * file (and/or compile with `-target x86_64-freestanding`) so Zig safety checks
- * trap directly into `zig_trap()` without pulling in hosted `std.debug.defaultPanic`
+ * file so every Zig runtime safety check routes directly to a specific
+ * `zkani_panic_*` CBMC assertion (`__CPROVER_assert(0, "Zig panic: ...")` +
+ * `__CPROVER_assume(0)`) without pulling in hosted `std.debug.defaultPanic`
  * (ELF/DWARF unwinding, `std.Io.Threaded`, or formatted-panic writer loops).
  *
  * Every definition below is strictly required by an observed CBMC 6.8.0
@@ -76,7 +77,57 @@ static inline void zkani_trap(void) {
 #define __builtin_extract_return_addr(addr) (addr)
 
 /*
- * 5. `zkani.assert(cond, msg)` bridge:
+ * 5. `zkani.panic` Zig 0.17.0 runtime safety panic hooks:
+ *    Each Zig safety check in `zkani.panic` routes directly to a dedicated
+ *    helper below that emits `__CPROVER_assert(0, "<specific reason>")`
+ *    followed by `__CPROVER_assume(0)`. Using dedicated `void` helpers (with
+ *    Zig's `noreturn` panic methods ending in `@setRuntimeSafety(false);
+ *    unreachable;`) avoids:
+ *      - Zig's hosted `defaultPanic` / `FullPanic` formatting & DWARF loops,
+ *      - Zig's string-literal struct lowering (which triggers CBMC's
+ *        `get_string_constant: expected string constant`),
+ *      - C `noreturn` return-path warnings under `goto-cc -Wall -Wextra`, and
+ *      - Zig inserting redundant `noreturnReturned()` calls after extern calls.
+ */
+#define ZKANI_DEFINE_PANIC(name, msg)     \
+    void zkani_panic_##name(void) {       \
+        __CPROVER_assert(0, msg);         \
+        __CPROVER_assume(0);              \
+    }
+
+ZKANI_DEFINE_PANIC(call, "Zig panic: @panic")
+ZKANI_DEFINE_PANIC(sentinel_mismatch, "Zig panic: sentinel mismatch")
+ZKANI_DEFINE_PANIC(unwrap_error, "Zig panic: unwrap error")
+ZKANI_DEFINE_PANIC(out_of_bounds, "Zig panic: index out of bounds")
+ZKANI_DEFINE_PANIC(start_greater_than_end, "Zig panic: start index is larger than end index")
+ZKANI_DEFINE_PANIC(inactive_union_field, "Zig panic: access of inactive union field")
+ZKANI_DEFINE_PANIC(slice_cast_len_remainder, "Zig panic: slice length does not divide evenly")
+ZKANI_DEFINE_PANIC(reached_unreachable, "Zig panic: reached unreachable")
+ZKANI_DEFINE_PANIC(unwrap_null, "Zig panic: unwrap null")
+ZKANI_DEFINE_PANIC(cast_to_null, "Zig panic: cast causes pointer to be null")
+ZKANI_DEFINE_PANIC(incorrect_alignment, "Zig panic: incorrect alignment")
+ZKANI_DEFINE_PANIC(invalid_error_code, "Zig panic: invalid error code")
+ZKANI_DEFINE_PANIC(unexpected_error_code, "Zig panic: unexpected error code")
+ZKANI_DEFINE_PANIC(integer_out_of_bounds, "Zig panic: integer out of bounds")
+ZKANI_DEFINE_PANIC(integer_overflow, "Zig panic: integer overflow")
+ZKANI_DEFINE_PANIC(shl_overflow, "Zig panic: left shift overflow")
+ZKANI_DEFINE_PANIC(shr_overflow, "Zig panic: right shift overflow")
+ZKANI_DEFINE_PANIC(divide_by_zero, "Zig panic: division by zero")
+ZKANI_DEFINE_PANIC(exact_division_remainder, "Zig panic: exact division remainder")
+ZKANI_DEFINE_PANIC(integer_part_out_of_bounds, "Zig panic: float to integer out of bounds")
+ZKANI_DEFINE_PANIC(corrupt_switch, "Zig panic: switch on corrupt value")
+ZKANI_DEFINE_PANIC(shift_rhs_too_big, "Zig panic: shift amount too large")
+ZKANI_DEFINE_PANIC(invalid_enum_value, "Zig panic: invalid enum value")
+ZKANI_DEFINE_PANIC(for_len_mismatch, "Zig panic: for loop length mismatch")
+ZKANI_DEFINE_PANIC(copy_len_mismatch, "Zig panic: copy length mismatch")
+ZKANI_DEFINE_PANIC(memcpy_alias, "Zig panic: @memcpy arguments alias")
+ZKANI_DEFINE_PANIC(noreturn_returned, "Zig panic: noreturn function returned")
+ZKANI_DEFINE_PANIC(load_uninstantiable_type, "Zig panic: load uninstantiable type")
+
+#undef ZKANI_DEFINE_PANIC
+
+/*
+ * 6. `zkani.assert(cond, msg)` bridge:
  *    Zig's C backend emits every string literal as a `static const struct`
  *    array and passes `((uint8_t const *)&__anon_N)` rather than a C string
  *    literal AST node. Passing that directly to `__CPROVER_assert` aborts CBMC

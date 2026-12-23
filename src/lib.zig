@@ -6,17 +6,243 @@
 
 const std = @import("std");
 
-/// Loop-free panic handler namespace suitable for CBMC verification.
+// Dedicated CBMC panic helpers (defined in shim/zkani_cbmc_shim.h).
+extern fn zkani_panic_call() void;
+extern fn zkani_panic_sentinel_mismatch() void;
+extern fn zkani_panic_unwrap_error() void;
+extern fn zkani_panic_out_of_bounds() void;
+extern fn zkani_panic_start_greater_than_end() void;
+extern fn zkani_panic_inactive_union_field() void;
+extern fn zkani_panic_slice_cast_len_remainder() void;
+extern fn zkani_panic_reached_unreachable() void;
+extern fn zkani_panic_unwrap_null() void;
+extern fn zkani_panic_cast_to_null() void;
+extern fn zkani_panic_incorrect_alignment() void;
+extern fn zkani_panic_invalid_error_code() void;
+extern fn zkani_panic_unexpected_error_code() void;
+extern fn zkani_panic_integer_out_of_bounds() void;
+extern fn zkani_panic_integer_overflow() void;
+extern fn zkani_panic_shl_overflow() void;
+extern fn zkani_panic_shr_overflow() void;
+extern fn zkani_panic_divide_by_zero() void;
+extern fn zkani_panic_exact_division_remainder() void;
+extern fn zkani_panic_integer_part_out_of_bounds() void;
+extern fn zkani_panic_corrupt_switch() void;
+extern fn zkani_panic_shift_rhs_too_big() void;
+extern fn zkani_panic_invalid_enum_value() void;
+extern fn zkani_panic_for_len_mismatch() void;
+extern fn zkani_panic_copy_len_mismatch() void;
+extern fn zkani_panic_memcpy_alias() void;
+extern fn zkani_panic_noreturn_returned() void;
+extern fn zkani_panic_load_uninstantiable_type() void;
+
+/// Loop-free Zig 0.17.0 panic handler namespace for CBMC verification.
 ///
 /// All proof harness root files should declare `pub const panic = zkani.panic;`.
-/// On default hosted targets (such as `x86_64-linux`), `std.debug.defaultPanic`
-/// pulls in ELF/DWARF unwinding, `std.Io.Threaded`, and allocator machinery on
-/// every Zig runtime safety check (not only formatted panics such as slice
-/// bounds checks), which bloats emitted C and causes CBMC timeouts or memory
-/// blowups. Setting `pub const panic = zkani.panic;` routes every Zig runtime
-/// safety check directly to `@trap()` (`zig_trap()`) with zero loops on both
-/// hosted and freestanding targets.
-pub const panic = std.debug.no_panic;
+/// On hosted targets (such as `x86_64-linux`), `std.debug.defaultPanic` pulls in
+/// ELF/DWARF unwinding, `std.Io.Threaded`, `std.Io.Writer` formatting loops, and
+/// allocator machinery on every Zig runtime safety check, which bloats emitted C
+/// and causes CBMC timeouts or memory blowups. Setting `pub const panic = zkani.panic;`
+/// routes every Zig 0.17.0 runtime safety check directly to a specific CBMC
+/// `__CPROVER_assert(0, "Zig panic: ...")` + `__CPROVER_assume(0)` helper with
+/// zero formatting loops on both hosted and freestanding targets.
+pub const panic = struct {
+    pub fn call(_: []const u8, _: ?usize) noreturn {
+        @branchHint(.cold);
+        @setRuntimeSafety(false);
+        zkani_panic_call();
+        unreachable;
+    }
+
+    pub fn sentinelMismatch(_: anytype, _: anytype) noreturn {
+        @branchHint(.cold);
+        @setRuntimeSafety(false);
+        zkani_panic_sentinel_mismatch();
+        unreachable;
+    }
+
+    pub fn unwrapError(_: anyerror) noreturn {
+        @branchHint(.cold);
+        @setRuntimeSafety(false);
+        zkani_panic_unwrap_error();
+        unreachable;
+    }
+
+    pub fn outOfBounds(_: usize, _: usize) noreturn {
+        @branchHint(.cold);
+        @setRuntimeSafety(false);
+        zkani_panic_out_of_bounds();
+        unreachable;
+    }
+
+    pub fn startGreaterThanEnd(_: usize, _: usize) noreturn {
+        @branchHint(.cold);
+        @setRuntimeSafety(false);
+        zkani_panic_start_greater_than_end();
+        unreachable;
+    }
+
+    pub fn inactiveUnionField(_: anytype, _: anytype) noreturn {
+        @branchHint(.cold);
+        @setRuntimeSafety(false);
+        zkani_panic_inactive_union_field();
+        unreachable;
+    }
+
+    pub fn sliceCastLenRemainder(_: usize) noreturn {
+        @branchHint(.cold);
+        @setRuntimeSafety(false);
+        zkani_panic_slice_cast_len_remainder();
+        unreachable;
+    }
+
+    pub fn reachedUnreachable() noreturn {
+        @branchHint(.cold);
+        @setRuntimeSafety(false);
+        zkani_panic_reached_unreachable();
+        unreachable;
+    }
+
+    pub fn unwrapNull() noreturn {
+        @branchHint(.cold);
+        @setRuntimeSafety(false);
+        zkani_panic_unwrap_null();
+        unreachable;
+    }
+
+    pub fn castToNull() noreturn {
+        @branchHint(.cold);
+        @setRuntimeSafety(false);
+        zkani_panic_cast_to_null();
+        unreachable;
+    }
+
+    pub fn incorrectAlignment() noreturn {
+        @branchHint(.cold);
+        @setRuntimeSafety(false);
+        zkani_panic_incorrect_alignment();
+        unreachable;
+    }
+
+    pub fn invalidErrorCode() noreturn {
+        @branchHint(.cold);
+        @setRuntimeSafety(false);
+        zkani_panic_invalid_error_code();
+        unreachable;
+    }
+
+    pub fn unexpectedErrorCode(_: anyerror) noreturn {
+        @branchHint(.cold);
+        @setRuntimeSafety(false);
+        zkani_panic_unexpected_error_code();
+        unreachable;
+    }
+
+    pub fn integerOutOfBounds() noreturn {
+        @branchHint(.cold);
+        @setRuntimeSafety(false);
+        zkani_panic_integer_out_of_bounds();
+        unreachable;
+    }
+
+    pub fn integerOverflow() noreturn {
+        @branchHint(.cold);
+        @setRuntimeSafety(false);
+        zkani_panic_integer_overflow();
+        unreachable;
+    }
+
+    pub fn shlOverflow() noreturn {
+        @branchHint(.cold);
+        @setRuntimeSafety(false);
+        zkani_panic_shl_overflow();
+        unreachable;
+    }
+
+    pub fn shrOverflow() noreturn {
+        @branchHint(.cold);
+        @setRuntimeSafety(false);
+        zkani_panic_shr_overflow();
+        unreachable;
+    }
+
+    pub fn divideByZero() noreturn {
+        @branchHint(.cold);
+        @setRuntimeSafety(false);
+        zkani_panic_divide_by_zero();
+        unreachable;
+    }
+
+    pub fn exactDivisionRemainder() noreturn {
+        @branchHint(.cold);
+        @setRuntimeSafety(false);
+        zkani_panic_exact_division_remainder();
+        unreachable;
+    }
+
+    pub fn integerPartOutOfBounds() noreturn {
+        @branchHint(.cold);
+        @setRuntimeSafety(false);
+        zkani_panic_integer_part_out_of_bounds();
+        unreachable;
+    }
+
+    pub fn corruptSwitch() noreturn {
+        @branchHint(.cold);
+        @setRuntimeSafety(false);
+        zkani_panic_corrupt_switch();
+        unreachable;
+    }
+
+    pub fn shiftRhsTooBig() noreturn {
+        @branchHint(.cold);
+        @setRuntimeSafety(false);
+        zkani_panic_shift_rhs_too_big();
+        unreachable;
+    }
+
+    pub fn invalidEnumValue() noreturn {
+        @branchHint(.cold);
+        @setRuntimeSafety(false);
+        zkani_panic_invalid_enum_value();
+        unreachable;
+    }
+
+    pub fn forLenMismatch() noreturn {
+        @branchHint(.cold);
+        @setRuntimeSafety(false);
+        zkani_panic_for_len_mismatch();
+        unreachable;
+    }
+
+    pub fn copyLenMismatch() noreturn {
+        @branchHint(.cold);
+        @setRuntimeSafety(false);
+        zkani_panic_copy_len_mismatch();
+        unreachable;
+    }
+
+    pub fn memcpyAlias() noreturn {
+        @branchHint(.cold);
+        @setRuntimeSafety(false);
+        zkani_panic_memcpy_alias();
+        unreachable;
+    }
+
+    pub fn noreturnReturned() noreturn {
+        @branchHint(.cold);
+        @setRuntimeSafety(false);
+        zkani_panic_noreturn_returned();
+        unreachable;
+    }
+
+    pub fn loadUninstantiableType() noreturn {
+        @branchHint(.cold);
+        @setRuntimeSafety(false);
+        zkani_panic_load_uninstantiable_type();
+        unreachable;
+    }
+};
 
 // CBMC built-in verification primitives (backed by shim/zkani_cbmc_shim.h).
 extern fn __CPROVER_assume(cond: bool) void;
@@ -154,6 +380,7 @@ fn anyEnum(comptime T: type, comptime info: std.lang.Type.Enum) T {
     }
     const raw = any(info.tag_type);
     if (info.mode == .exhaustive) {
+        @setEvalBranchQuota(info.field_values.len * 4 + 1000);
         var valid = false;
         inline for (info.field_values) |val| {
             if (raw == @as(info.tag_type, val)) {
@@ -162,7 +389,7 @@ fn anyEnum(comptime T: type, comptime info: std.lang.Type.Enum) T {
         }
         assume(valid);
     }
-    return @enumFromInt(raw);
+    return @fromBackingInt(raw);
 }
 
 fn anyArray(comptime T: type, comptime info: std.lang.Type.Array) T {
@@ -190,4 +417,85 @@ fn anyStruct(comptime T: type, comptime info: std.lang.Type.Struct) T {
         }
     }
     return result;
+}
+
+test "panic namespace matches std.debug.no_panic and std.debug.simple_panic" {
+    const no_panic_decls = @typeInfo(std.debug.no_panic).@"struct".decl_names;
+    const simple_panic_decls = @typeInfo(std.debug.simple_panic).@"struct".decl_names;
+    const zkani_panic_decls = @typeInfo(panic).@"struct".decl_names;
+
+    inline for (no_panic_decls) |decl_name| {
+        try std.testing.expect(@hasDecl(panic, decl_name));
+    }
+    inline for (simple_panic_decls) |decl_name| {
+        try std.testing.expect(@hasDecl(panic, decl_name));
+    }
+    inline for (zkani_panic_decls) |decl_name| {
+        try std.testing.expect(@hasDecl(std.debug.no_panic, decl_name));
+    }
+    try std.testing.expectEqual(no_panic_decls.len, zkani_panic_decls.len);
+}
+
+test "panic namespace method return types are noreturn" {
+    const no_arg_methods = .{
+        panic.reachedUnreachable,
+        panic.unwrapNull,
+        panic.castToNull,
+        panic.incorrectAlignment,
+        panic.invalidErrorCode,
+        panic.integerOutOfBounds,
+        panic.integerOverflow,
+        panic.shlOverflow,
+        panic.shrOverflow,
+        panic.divideByZero,
+        panic.exactDivisionRemainder,
+        panic.integerPartOutOfBounds,
+        panic.corruptSwitch,
+        panic.shiftRhsTooBig,
+        panic.invalidEnumValue,
+        panic.forLenMismatch,
+        panic.copyLenMismatch,
+        panic.memcpyAlias,
+        panic.noreturnReturned,
+        panic.loadUninstantiableType,
+    };
+    inline for (no_arg_methods) |func| {
+        const info = @typeInfo(@TypeOf(func)).@"fn";
+        try std.testing.expectEqual(noreturn, info.return_type.?);
+        try std.testing.expectEqual(@as(usize, 0), info.param_types.len);
+    }
+
+    try std.testing.expectEqual(noreturn, @typeInfo(@TypeOf(panic.call)).@"fn".return_type.?);
+    try std.testing.expectEqual(noreturn, @typeInfo(@TypeOf(panic.unwrapError)).@"fn".return_type.?);
+    try std.testing.expectEqual(noreturn, @typeInfo(@TypeOf(panic.outOfBounds)).@"fn".return_type.?);
+    try std.testing.expectEqual(noreturn, @typeInfo(@TypeOf(panic.startGreaterThanEnd)).@"fn".return_type.?);
+    try std.testing.expectEqual(noreturn, @typeInfo(@TypeOf(panic.sliceCastLenRemainder)).@"fn".return_type.?);
+    try std.testing.expectEqual(noreturn, @typeInfo(@TypeOf(panic.unexpectedErrorCode)).@"fn".return_type.?);
+    try std.testing.expectEqual(noreturn, @typeInfo(@TypeOf(panic.sentinelMismatch)).@"fn".return_type.?);
+    try std.testing.expectEqual(noreturn, @typeInfo(@TypeOf(panic.inactiveUnionField)).@"fn".return_type.?);
+}
+
+test "any constructs zero-bit primitives, arrays, sentinels, and comptime-field structs" {
+    const ComptimeStruct = struct {
+        comptime magic: u8 = 0x5a,
+        unit: void,
+        zero: u0,
+        small_arr: [4]u0,
+        large_arr: [70]u0,
+        sentinel_arr: [3:0]u0,
+    };
+
+    const s = any(ComptimeStruct);
+    try std.testing.expectEqual(@as(u8, 0x5a), s.magic);
+    try std.testing.expectEqual({}, s.unit);
+    try std.testing.expectEqual(@as(u0, 0), s.zero);
+    try std.testing.expectEqual(@as(usize, 4), s.small_arr.len);
+    try std.testing.expectEqual(@as(usize, 70), s.large_arr.len);
+    try std.testing.expectEqual(@as(u0, 0), s.sentinel_arr[3]);
+}
+
+test "core verification primitive signatures" {
+    try std.testing.expectEqual(void, @typeInfo(@TypeOf(assume)).@"fn".return_type.?);
+    try std.testing.expectEqual(void, @typeInfo(@TypeOf(assert)).@"fn".return_type.?);
+    try std.testing.expectEqual(void, @typeInfo(@TypeOf(cover)).@"fn".return_type.?);
 }
