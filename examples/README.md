@@ -3,7 +3,8 @@
 This directory provides a progressive tour of every verification capability in
 ziguard, culminating in a standalone Zig `0.17.0` package under
 [`showcase/`](showcase/README.md) that adopts ziguard via `build.zig.zon` and
-`ziguard.addVerifyStep`.
+`ziguard.addVerifyStep`. For the complete guided walkthrough, see
+[`docs/examples.md`](../docs/examples.md).
 
 ## Capability matrix
 

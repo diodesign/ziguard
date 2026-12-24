@@ -118,3 +118,10 @@ Run all gates before committing or merging changes:
 4. Run tour examples and ziguard self-verification proofs:
    `zig build verify-examples`, `zig build verify-self`, and
    `zig build verify`.
+
+---
+
+See also: [Documentation index](index.md) ·
+[Usage and CLI reference](usage.md) ·
+[Examples walkthrough](examples.md) ·
+[Architecture and technical details](architecture.md)

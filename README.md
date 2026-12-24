@@ -2,38 +2,43 @@
 
 _I really, really, really wanna zig and ziguard_
 
-A standalone Bounded Model Checker (BMC) for Zig `0.17.0` powered by
+ziguard is a formal verification tool for Zig that mathematically proves
+your code holds its guarantees across all inputs.
+
+Specifically, it is a standalone Bounded Model Checker (BMC) powered by
 `zig build-obj -ofmt=c` and the C Bounded Model Checker (CBMC).
 
 ## Overview
 
 ziguard verifies Zig functions symbolically across all reachable inputs rather
-than sampling test cases. Proof harnesses import `@import("ziguard")`, declare
-`pub const panic = ziguard.panic;`, and verify safety properties directly
-against production Zig modules with zero manual C translation.
+than sampling test cases. Proof harnesses import production Zig modules
+directly, route Zig runtime safety checks straight to CBMC assertions, enforce
+reachability so contradictory assumptions fail loudly, and map failing checks
+and concrete counterexamples back to original `.zig` `file:line:col` locations
+with zero manual C translation.
 
-Core anti-drift guarantees enabled by default:
+For more information, see [the documentation](docs/index.md), which includes:
 
-- **Zig runtime safety hooks**: `ziguard.panic` routes all 28 Zig `0.17.0`
-  runtime safety checks (integer overflow, slice bounds, null unwrap, division
-  by zero, `unreachable`, `@panic`) directly to CBMC assertions without
-  pulling in hosted formatting or DWARF unwinding bloat.
-- **Loud reachability checks**: `ziguard verify` enforces CBMC `--cover cover`
-  with `--drop-unused-functions` by default and fails if zero `ziguard.cover`
-  goals exist or any goal is unreachable.
-- **Strict safety flags and matched target layouts**: Every verification run
-  passes explicit target layout flags (`-target`, `--64`/`--32`,
-  `--LP64`/`--LLP64`/`--ILP32`, `--little-endian`/`--big-endian`, plus
-  compile-time `_Static_assert` guards in `shim/cbmc.h`), enables
-  `--bounds-check`, `--pointer-check`, `--signed-overflow-check`,
-  `--div-by-zero-check`, and `--unwinding-assertions`, and rejects `no-body`
-  or cross-ABI/cross-endianness mismatches loudly.
-- **Zig source mapping**: Failure reports and counterexample traces map back
-  to original `.zig` `file:line:col` locations (including relative
-  `@import("...zig")` submodules), preserve custom `ziguard.assert` messages,
-  and report Zig variable names.
+- [**Usage and CLI reference**](docs/usage.md): writing proof harnesses, core
+  primitives (`any`, `assume`, `assert`, `cover`), Command-Line Interface (CLI)
+  flags, JavaScript Object Notation (JSON) output, and `build.zig` integration
+  (`ziguard.addVerifyStep`).
+- [**Examples walkthrough**](docs/examples.md): progressive tour of alignment,
+  runtime safety hooks, bounded loops, reachability, rich Zig types, and the
+  standalone [`examples/showcase/`](examples/showcase/README.md) package.
+- [**Architecture and technical details**](docs/architecture.md): verification
+  pipeline, minimal CBMC shim, all 28 Zig panic hooks, target layout matching,
+  source mapping, repository layout, self-verification proofs, and self-test
+  suites.
+- [**Development and review standards**](docs/development.md): engineering,
+  security, soundness, and documentation rules for contributors.
 
-## Prerequisites
+## Quick start
+
+The following instructions show you how to build and verify the example
+programs and proofs provided with ziguard.
+
+### Prerequisites
 
 Install these tools in `PATH` on the host build machine:
 
@@ -41,9 +46,9 @@ Install these tools in `PATH` on the host build machine:
 - CBMC `6.8.0` or newer (`cbmc` and `goto-cc`)
 - Python 3 and `bash` (only for `zig build self-test`)
 
-## Quick start
+### Build and verify
 
-1. Build the `ziguard` Command-Line Interface (CLI) and run unit tests:
+1. Build the `ziguard` CLI and run unit tests:
    ```bash
    zig build && zig build test --summary all
    ```
@@ -63,82 +68,17 @@ Install these tools in `PATH` on the host build machine:
    zig build self-test
    ```
 
-## Writing a proof harness
-
-Export zero-argument `proof_*` functions and bind `pub const panic`:
-
-```zig
-const ziguard = @import("ziguard");
-
-pub const panic = ziguard.panic;
-
-pub export fn proof_checked_add() void {
-    const a = ziguard.any(u32);
-    const b = ziguard.any(u32);
-    const sum, const ov = @addWithOverflow(a, b);
-    if (ov == 0) {
-        ziguard.assert(sum >= a, "non-overflowing sum is monotonic");
-    }
-    ziguard.cover(ov == 0);
-    ziguard.cover(ov != 0);
-}
-```
-
-## CLI reference
-
-Run `ziguard help` to inspect all options. Common commands:
-
-```bash
-# Discover proof_* harnesses using Zig's Abstract Syntax Tree (AST) parser:
-ziguard list examples/
-
-# Verify a file or directory with an explicit loop bound and target:
-ziguard verify --unwind 16 --target riscv64-freestanding proofs/
-
-# Verify a harness importing a production module and emit JavaScript Object
-# Notation (JSON):
-ziguard verify --dep math=src/math.zig --json proofs/math_proof.zig
-```
-
-## Integrating with `build.zig`
-
-Add `ziguard` to your project's `build.zig.zon`, import `@import("ziguard")` in
-`build.zig`, and call `ziguard.addVerifyStep`:
-
-```zig
-const std = @import("std");
-const ziguard = @import("ziguard");
-
-pub fn build(b: *std.Build) void {
-    const ziguard_dep = b.dependency("ziguard", .{});
-    const verify = ziguard.addVerifyStep(b, ziguard_dep, .{
-        .root_source_file = b.path("proofs/math_proof.zig"),
-        .imports = &.{
-            .{ .name = "math", .source_file = b.path("src/math.zig") },
-        },
-        .target = "riscv64-freestanding",
-        .unwind = 16,
-    });
-    b.step("verify", "Run formal verification proofs").dependOn(verify);
-}
-```
-
-## Repository layout
-
-| Path | Role |
-| --- | --- |
-| `src/lib.zig`, `src/lib/panic.zig` | Core primitives (`any`, `assume`, `assert`, `cover`) and 28-method Zig `0.17.0` panic namespace. |
-| `src/cli.zig`, `src/cli/` | Modular CLI driver (`args`, `discover`, `pipeline`, `cbmc`, `source_map`, `counterexample`, `report`). |
-| `shim/cbmc.h` | Minimal sound CBMC compatibility header injected via `goto-cc -include`. |
-| `examples/` | Progressive tour ([`examples/README.md`](examples/README.md)) covering alignment, runtime safety, bounded loops, reachability, rich Zig types, and the standalone [`examples/showcase/`](examples/showcase/README.md) Zig `0.17.0` package. |
-| `proofs/` | Formal self-verification proofs ([`proofs/README.md`](proofs/README.md)) verifying `ziguard`'s own `src/cli/` argument parser, stem sanitizer, bloat detector, source mapper, and anti-drift verdict classifier. |
-| `tests/` | Declarative CBMC drift-prevention suite (`cases.json`, `runner.py`), CLI integration tests (`cli.py`, `consumer.py`), and full examples/showcase integration tests (`examples.py`). |
-| `docs/development.md` | Engineering, security, review, and documentation standards for contributors. |
+See [Usage and CLI reference](docs/usage.md) to write your own proof harness
+or integrate `ziguard.addVerifyStep` into another Zig project, and follow the
+[Examples walkthrough](docs/examples.md) to explore every verification feature.
 
 ## Contributing
 
-Read [`development.md`](docs/development.md) before modifying code or tests.
-See [`README.md`](tests/README.md) for details on the self-test suites.
+Read [`docs/development.md`](docs/development.md) before modifying code, tests,
+or documentation. See [`docs/architecture.md`](docs/architecture.md),
+[`tests/README.md`](tests/README.md), and
+[`proofs/README.md`](proofs/README.md) for details on the verification
+pipeline, self-test suites, and formal self-verification proofs.
 
 ## Legal
 

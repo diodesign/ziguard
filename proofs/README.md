@@ -3,7 +3,9 @@
 ziguard uses itself to formally verify its own security- and soundness-critical
 production code. Every proof harness in this directory imports the real Zig
 modules under `src/cli/` directly via `--dep` so the compiler enforces zero
-drift between the proofs and the shipped Command-Line Interface (CLI).
+drift between the proofs and the shipped Command-Line Interface (CLI). For the
+broader architecture overview, see
+[`docs/architecture.md`](../docs/architecture.md).
 
 ## Running the self-verification suite
 

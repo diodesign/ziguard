@@ -1,6 +1,7 @@
 # ziguard self-test and integration suites
 
-This directory contains three verification suites:
+This directory contains three verification suites (see also
+[`docs/architecture.md`](../docs/architecture.md)):
 
 - **Drift-prevention self-tests** (`run.sh`, `runner.py`,
   `cases.json`): exercises `ziguard.panic`, `ziguard.any`, `ziguard.assume`,

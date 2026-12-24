@@ -2,7 +2,8 @@
 
 This directory is a complete, offline Zig `0.17.0` package demonstrating how an
 external project adopts ziguard using `build.zig.zon` and
-`ziguard.addVerifyStep`.
+`ziguard.addVerifyStep`. See [`docs/examples.md`](../../docs/examples.md) and
+[`docs/usage.md`](../../docs/usage.md) for the full documentation.
 
 ## Project layout
 
