@@ -8,8 +8,9 @@ your code holds its guarantees across all inputs.
 Specifically, it is a standalone Bounded Model Checker (BMC) powered by
 `zig build-obj -ofmt=c` and the C Bounded Model Checker (CBMC).
 
-Release `26.0` (`26.0.0`) is the initial stable release; ongoing beta
-development lives on `devel`.
+This branch (`devel`) tracks the `26.1` (`26.1.0`) beta development series
+leading toward the `27.0` stable release. For the latest stable release
+(`26.0.0`), see the `stable` branch or GitHub Releases.
 
 ## Overview
 
