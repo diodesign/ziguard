@@ -184,12 +184,15 @@ def test_installed_prefix_beats_parent_shadowing(ziguard: str) -> None:
         buggy.write_text(
             'const ziguard = @import("ziguard");\n'
             "pub const panic = ziguard.panic;\n"
-            "pub export fn proof_parent_shadow() void {\n"
+            "pub export fn proof_parent_shadow_overflow() void {\n"
             "    const a = ziguard.any(u32);\n"
             "    const b = ziguard.any(u32);\n"
             "    const c = a + b;\n"
-            '    ziguard.assert(false, "must fail");\n'
             "    ziguard.cover(c == 0);\n"
+            "}\n"
+            "pub export fn proof_parent_shadow_assert() void {\n"
+            '    ziguard.assert(false, "must fail");\n'
+            "    ziguard.cover(true);\n"
             "}\n",
             encoding="utf-8",
         )
@@ -197,12 +200,22 @@ def test_installed_prefix_beats_parent_shadowing(ziguard: str) -> None:
             [installed_bin, "verify", "--json", str(buggy)], cwd=empty_cwd
         )
         assert bad.returncode == 1, (bad.returncode, bad.stdout, bad.stderr)
-        bad_row = json.loads(bad.stdout)["results"][0]
-        assert bad_row["status"] == "fail", bad_row
+        bad_rows = {
+            r["function"]: r for r in json.loads(bad.stdout)["results"]
+        }
+        ov_row = bad_rows["proof_parent_shadow_overflow"]
+        assert ov_row["status"] == "fail", ov_row
         assert_contains(
-            bad_row["reason"],
+            ov_row["reason"],
             "Zig panic: integer overflow",
-            "prefix_shadow_buggy",
+            "prefix_shadow_overflow",
+        )
+        as_row = bad_rows["proof_parent_shadow_assert"]
+        assert as_row["status"] == "fail", as_row
+        assert_contains(
+            as_row["reason"],
+            "ziguard.assert failed: must fail",
+            "prefix_shadow_assert",
         )
 
         valid = empty_cwd / "valid.zig"
