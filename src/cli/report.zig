@@ -6,7 +6,7 @@ const Io = std.Io;
 const pipeline = @import("pipeline.zig");
 const proc = pipeline.process;
 
-pub const REPORT_VERSION = "0.1.0";
+pub const REPORT_VERSION = "26.0.0";
 
 pub fn renderHuman(
     gpa: Allocator,

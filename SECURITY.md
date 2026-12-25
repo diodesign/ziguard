@@ -9,7 +9,8 @@ supply-chain vulnerabilities.
 
 | Version | Supported |
 | --- | --- |
-| `0.1.x` | Yes |
+| `26.0.x` (`stable`) | Yes |
+| `26.1.x` (`devel`, beta) | Best effort |
 
 ## Reporting a vulnerability
 

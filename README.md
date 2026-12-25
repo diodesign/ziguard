@@ -8,7 +8,8 @@ your code holds its guarantees across all inputs.
 Specifically, it is a standalone Bounded Model Checker (BMC) powered by
 `zig build-obj -ofmt=c` and the C Bounded Model Checker (CBMC).
 
-This is a work-in-progress, targeting a 0.1.0 release.
+Release `26.0` (`26.0.0`) is the initial stable release; ongoing beta
+development lives on `devel`.
 
 ## Overview
 

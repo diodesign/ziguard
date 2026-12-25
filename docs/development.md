@@ -106,6 +106,22 @@ tables and long URLs). Expand abbreviations on first use per page, cater to
 both users and maintainers, and keep documentation synchronized with the code
 in the same change.
 
+## Versioning and branching model
+
+ziguard uses Calendar Versioning (CalVer) in `YY.minor.patch` format (matching
+Zig's three-part `build.zig.zon` version schema without leading zeros):
+
+- **Even minor numbers** (`26.0.0`, `26.2.0`, `27.0.0`) mark stable releases
+  on the `stable` branch, tagged with signed tags (`v26.0.0`).
+- **Odd minor numbers** (`26.1.0`, `26.3.0`) mark beta development series on
+  the `devel` branch leading toward the next stable release.
+- **Patch numbers** (`26.0.1`) carry bug or security fixes on a released
+  series.
+
+Development integrates on `devel`; when a release is ready, maintainers run all
+four pre-commit gates, fast-forward or merge `devel` into `stable` (which runs
+Continuous Integration (CI)), and cut a signed release tag.
+
 ## Pre-commit verification gates
 
 Run all gates before committing or merging changes:
