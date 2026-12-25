@@ -32,5 +32,6 @@ add themselves to [`CONTRIBUTORS.md`](CONTRIBUTORS.md).
 
 ## Reporting security or soundness issues
 
-Do not open a public issue for security vulnerabilities or silent false-pass
-soundness defects. Follow [`SECURITY.md`](SECURITY.md) for private disclosure.
+Please don't open a public issue for security vulnerabilities or silent
+false-pass soundness defects. Follow [`SECURITY.md`](SECURITY.md) for
+responsible disclosure.

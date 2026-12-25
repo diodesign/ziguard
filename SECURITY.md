@@ -1,7 +1,7 @@
 # Security and soundness policy
 
-ziguard is a formal verification tool. A silent false pass—where a buggy Zig
-program passes `ziguard verify` without failing—is treated as a high-severity
+ziguard is a formal verification tool. A silent false pass, where a buggy Zig
+program passes `ziguard verify` without failing, is treated as a high-severity
 security defect alongside traditional memory, command-injection, and
 supply-chain vulnerabilities.
 
@@ -14,7 +14,7 @@ supply-chain vulnerabilities.
 ## Reporting a vulnerability
 
 Report security vulnerabilities and silent false-pass soundness bugs privately
-by email to Chris Williams at
+by email to project founder Chris Williams at
 [chrisw@diosix.org](mailto:chrisw@diosix.org).
 
 Include:
