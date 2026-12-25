@@ -9,7 +9,7 @@ JavaScript Object Notation (JSON) reports, and gating downstream builds with
 
 Install these tools in `PATH` on the host build machine:
 
-- Zig `0.17.0` (`zig`)
+- Zig `0.17.0` or higher (`zig`)
 - C Bounded Model Checker (CBMC) `6.8.0` or newer (`cbmc` and `goto-cc`)
 - Host C compiler (`gcc` or `clang`, used by `goto-cc`'s C preprocessor)
 - Python 3 and `bash` (only for running `zig build self-test`)
@@ -69,10 +69,10 @@ Import `@import("ziguard")` to access four verification primitives and the
   `--no-cover`. Place `ziguard.cover` calls *after* all `ziguard.assume`
   preconditions (for example, on postconditions) so an unreachable assumption
   later in the function cannot hide behind an earlier `cover`.
-- `pub const panic = ziguard.panic;`: wires all 28 Zig `0.17.0` runtime safety
-  panic hooks directly to CBMC assertions without pulling in hosted formatting
-  or Debugging With Attributed Record Formats (DWARF) unwinding bloat (see the
-  known Zig `0.17.0 -ofmt=c` limitations section below).
+- `pub const panic = ziguard.panic;`: wires all 28 Zig runtime safety panic
+  hooks directly to CBMC assertions without pulling in hosted formatting or
+  Debugging With Attributed Record Formats (DWARF) unwinding bloat (see the
+  known Zig `-ofmt=c` limitations section below).
 
 Arrays with length greater than `64` populate elements via a runtime `for`
 loop inside `ziguard.any([N]E)` and require `--unwind >= len + 1` when CBMC's
@@ -217,19 +217,20 @@ pub fn build(b: *std.Build) void {
 | `verbose` | `bool` | `false` | Passes `--verbose`. |
 | `passthru_args` | `bool` | `true` | Forwards `zig build verify -- <args>` to `ziguard`. |
 
-## Known Zig 0.17.0 `-ofmt=c` limitations
+## Known Zig `-ofmt=c` limitations
 
-Because ziguard relies on the stock Zig `0.17.0` C backend (`-ofmt=c`) and
-CBMC `6.8.0` with `--pointer-check` enabled, three upstream behaviors apply:
+Because ziguard relies on the stock Zig C backend (`-ofmt=c`, tested on Zig
+`0.17.0` and higher) and CBMC `6.8.0` with `--pointer-check` enabled, three
+upstream behaviors apply:
 
-- **`@enumFromInt` and `@errorCast`**: Zig `0.17.0 -ofmt=c` omits the runtime
-  safety checks for `@enumFromInt` (`invalidEnumValue`) and narrowing
+- **`@enumFromInt` and `@errorCast`**: Zig's `-ofmt=c` backend omits the
+  runtime safety checks for `@enumFromInt` (`invalidEnumValue`) and narrowing
   `@errorCast` (`unexpectedErrorCode`) in both `Debug` and `ReleaseSafe`.
   Validate integer-to-enum conversions explicitly (for example via
   `std.enums.fromInt` or an exhaustive `switch`) and match error sets
   explicitly when verifying untrusted inputs.
-- **Cross-buffer `@memcpy`**: Zig `0.17.0 -ofmt=c` emits its `@memcpy` alias
-  check using raw pointer relational comparisons (`>=`) across distinct
+- **Cross-buffer `@memcpy`**: Zig's `-ofmt=c` backend emits its `@memcpy`
+  alias check using raw pointer relational comparisons (`>=`) across distinct
   objects, which violates ISO C11 6.5.8p5 under CBMC `--pointer-check` and
   fails with `same object violation`. Use `@memmove` or `std.mem.copyForwards`
   for disjoint buffers; ziguard keeps `--pointer-check` enabled to catch null

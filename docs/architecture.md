@@ -1,8 +1,9 @@
 # Architecture and technical details
 
-This document explains how ziguard lowers Zig `0.17.0` proofs to the C
-Bounded Model Checker (CBMC), enforces anti-drift soundness guarantees, maps
-failures back to `.zig` sources, and verifies its own codebase.
+This document explains how ziguard lowers Zig proofs (requiring Zig `0.17.0` or
+higher) to the C Bounded Model Checker (CBMC), enforces anti-drift soundness
+guarantees, maps failures back to `.zig` sources, and verifies its own
+codebase.
 
 ## Verification pipeline
 
@@ -51,8 +52,8 @@ On hosted targets (such as `x86_64-linux`), `std.debug.defaultPanic` pulls in
 Executable and Linkable Format (ELF) and Debugging With Attributed Record
 Formats (DWARF) unwinding, `std.Io.Threaded`, formatting loops, and allocator
 machinery on every Zig safety check, causing C bloat and CBMC timeouts.
-Setting `pub const panic = ziguard.panic;` wires all 28 Zig `0.17.0` runtime
-safety panic hooks (`call`, `sentinelMismatch`, `unwrapError`, `outOfBounds`,
+Setting `pub const panic = ziguard.panic;` wires all 28 Zig runtime safety
+panic hooks (`call`, `sentinelMismatch`, `unwrapError`, `outOfBounds`,
 `startGreaterThanEnd`, `inactiveUnionField`, `sliceCastLenRemainder`,
 `reachedUnreachable`, `unwrapNull`, `castToNull`, `incorrectAlignment`,
 `invalidErrorCode`, `unexpectedErrorCode`, `integerOutOfBounds`,
@@ -61,7 +62,7 @@ safety panic hooks (`call`, `sentinelMismatch`, `unwrapError`, `outOfBounds`,
 `shiftRhsTooBig`, `invalidEnumValue`, `forLenMismatch`, `copyLenMismatch`,
 `memcpyAlias`, `noreturnReturned`, and `loadUninstantiableType`) directly to
 loop-free `ziguard_panic_*` assertions with zero formatting overhead. Any
-check that Zig `0.17.0 -ofmt=c` emits routes straight to its corresponding
+check that Zig's `-ofmt=c` backend emits routes straight to its corresponding
 CBMC assertion (see [Trusted Computing Base (TCB) boundaries](#tcb-boundaries)
 for upstream Zig `-ofmt=c` omissions).
 
@@ -71,8 +72,7 @@ A compile-time reflection unit test in `src/lib/panic.zig` asserts exact
 ### Minimal CBMC compatibility shim (`shim/cbmc.h`)
 
 `shim/cbmc.h` is injected via `goto-cc -include` and contains only sound,
-documented bridges for observed CBMC `6.8.0` / Zig `0.17.0` `zig.h`
-incompatibilities:
+documented bridges for observed CBMC `6.8.0` / Zig `zig.h` incompatibilities:
 
 - **Compile-time layout guards**: `_Static_assert` checks gated on
   `ZIGUARD_EXPECT_PTR_BITS`, `ZIGUARD_EXPECT_LONG_BITS`, and
@@ -116,7 +116,7 @@ cross-endianness target fails loudly.
 `src/cli/source_map/imports.zig` map CBMC trace locations back to original
 `.zig` `file:line:col` coordinates:
 
-- Supports both C `#line <N> "<file>"` directives and Zig `0.17.0` `-ofmt=c`
+- Supports both C `#line <N> "<file>"` directives and Zig `-ofmt=c`
   function/relative comments (`/* module.func */`, `/* module.Type.method */`,
   `/* rel_line:col */`, and `/* inline:... */`).
 - Recursively indexes relative `@import("...zig")` submodules via
@@ -146,10 +146,10 @@ cross-endianness target fails loudly.
 
 | Path | Role |
 | --- | --- |
-| `src/lib.zig`, `src/lib/panic.zig` | Core primitives (`any`, `assume`, `assert`, `cover`) and 28-method Zig `0.17.0` panic namespace. |
+| `src/lib.zig`, `src/lib/panic.zig` | Core primitives (`any`, `assume`, `assert`, `cover`) and 28-method Zig panic namespace. |
 | `src/cli.zig`, `src/cli/` | Modular Command-Line Interface (CLI) driver (`args`, `discover`, `pipeline`, `pipeline/compile`, `pipeline/c_scan`, `pipeline/cover`, `pipeline/process`, `pipeline/target`, `pipeline/verdict`, `cbmc`, `cbmc/trace`, `source_map`, `source_map/index`, `source_map/imports`, `counterexample`, `counterexample/assert_msg`, `report`). |
 | `shim/cbmc.h` | Minimal sound CBMC compatibility header injected via `goto-cc -include`. |
-| `examples/` | Guided tour covering alignment, runtime safety, bounded loops, reachability, rich Zig types, and the standalone `examples/showcase/` Zig `0.17.0` package. |
+| `examples/` | Guided tour covering alignment, runtime safety, bounded loops, reachability, rich Zig types, and the standalone `examples/showcase/` Zig package. |
 | `proofs/` | Formal self-verification proofs verifying ziguard's own `src/cli/` argument parser, stem sanitizer, bloat detector, source mapper, target layout checker, and anti-drift verdict classifier. |
 | `tests/` | Declarative 42-case CBMC drift-prevention suite (`cases.json`, `runner.py`, `run.sh`), CLI/hardening/release/downstream integration tests (`cli.py`, `hardening.py`, `release_checks.py`, `consumer.py`), and examples/showcase integration tests (`examples.py`). |
 | `docs/` | Project documentation (`index.md`, `usage.md`, `examples.md`, `architecture.md`, `development.md`). |
@@ -178,14 +178,14 @@ via `--dep`:
 - **External toolchain binaries**: the 42-case drift-prevention suite in
   `tests/cases.json` continuously audits `zig build-obj -ofmt=c`, `goto-cc`,
   `cbmc`, and `shim/cbmc.h`.
-- **Known upstream Zig `0.17.0 -ofmt=c` limitations**:
-  - Zig `0.17.0`'s C backend omits runtime safety checks for `@enumFromInt`
+- **Known upstream Zig `-ofmt=c` limitations**:
+  - Zig's C backend omits runtime safety checks for `@enumFromInt`
     (`invalidEnumValue`) and narrowing `@errorCast` (`unexpectedErrorCode`) in
     both `Debug` and `ReleaseSafe`, even though both panic hooks are wired in
     `ziguard.panic`. Use explicit validation (`std.enums.fromInt` / `switch`)
     when verifying untrusted tags or error sets.
-  - Zig `0.17.0`'s C backend emits cross-object pointer `>=` comparisons for
-    its `@memcpy` alias check, causing CBMC `--pointer-check` to reject valid
+  - Zig's C backend emits cross-object pointer `>=` comparisons for its
+    `@memcpy` alias check, causing CBMC `--pointer-check` to reject valid
     disjoint cross-buffer `@memcpy` calls with `same object violation`.
     ziguard keeps `--pointer-check` enabled for null and dangling pointer
     soundness, emits an actionable diagnostic hint on `@memcpy` lines, and
@@ -213,7 +213,7 @@ Run `zig build self-test` to execute all three verification suites:
   schema, mapped counterexamples, relative `@import` mapping, CWD and parent
   prefix shim-hijack defense, bloat detection, target layout rejection,
   diamond `--dep` graphs, `--object-bits`, runaway-trace termination, zero
-  temp-directory leaks, and an external Zig `0.17.0` package adopting
+  temp-directory leaks, and an external Zig package adopting
   `ziguard.addVerifyStep`.
 - **Examples and showcase integration tests** (`tests/examples.py`): verifies
   every tour example (must-pass and must-fail) and runs `zig build`,

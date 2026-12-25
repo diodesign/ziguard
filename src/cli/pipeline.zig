@@ -358,7 +358,7 @@ fn buildFailureResult(
         if (loc) |l| {
             if (std.mem.indexOf(u8, l.source_line, "@memcpy") != null) {
                 enriched = try gpa.print(
-                    "{s} (Zig 0.17 -ofmt=c emits cross-object pointer >= in " ++
+                    "{s} (Zig -ofmt=c emits cross-object pointer >= in " ++
                         "@memcpy alias check; use @memmove or " ++
                         "std.mem.copyForwards for disjoint buffers)",
                     .{base_reason},

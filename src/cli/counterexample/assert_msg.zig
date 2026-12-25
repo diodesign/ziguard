@@ -1,8 +1,8 @@
 //! Custom `ziguard.assert(cond, msg)` literal extraction from emitted C.
 //!
-//! Resolves string literals passed to `ziguard_assert` from Zig 0.17.0
-//! `-ofmt=c` anonymous `__anon_N` tables while rejecting dynamic slices,
-//! offset sub-slices (`&__anon_N + k` / `[k]`), and non-UTF-8 byte payloads.
+//! Resolves string literals passed to `ziguard_assert` from Zig's `-ofmt=c`
+//! anonymous `__anon_N` tables while rejecting dynamic slices, offset
+//! sub-slices (`&__anon_N + k` / `[k]`), and non-UTF-8 byte payloads.
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;

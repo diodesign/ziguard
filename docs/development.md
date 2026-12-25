@@ -33,15 +33,16 @@ unverified code path, or an unchecked error is a P0 security defect.
   `build.zig` cache-pure with `b.findProgramLazy`, `addPassthruArgs`, and
   `addFileInput`.
 
-## Idiomatic Zig 0.17.0 rules
+## Idiomatic Zig rules
 
 - **Enum dispatch**: Never write `if (std.mem.eql(...)) else if (...)` chains
   for commands, Command-Line Interface (CLI) flags, or JavaScript Object
   Notation (JSON) status keys. Define an `enum`, parse with
   `std.meta.stringToEnum`, and dispatch with `switch`.
-- **Zig 0.17.0 APIs**: Use `@backingInt`, `@fromBackingInt`, `@splat`,
-  `allocator.print`, `list.last()`, `std.heap.SafeAllocator`, and
-  `std.process.Init` / `std.Io` APIs consistently.
+- **Modern Zig APIs (Zig `0.17.0` or higher)**: Use `@backingInt`,
+  `@fromBackingInt`, `@splat`, `allocator.print`, `list.last()`,
+  `std.heap.SafeAllocator`, and `std.process.Init` / `std.Io` APIs
+  consistently.
 - **Integer safety and literals**: Annotate local variables initialized from
   `@min` or `@max` with comptime literals (`const n: usize = @min(x, 64);`),
   use checked (`std.math.add`, `std.math.mul`, `std.math.sub`) or saturating

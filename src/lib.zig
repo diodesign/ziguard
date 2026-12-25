@@ -6,7 +6,7 @@
 
 const std = @import("std");
 
-/// Loop-free Zig 0.17.0 panic handler namespace for CBMC verification.
+/// Loop-free Zig panic handler namespace for CBMC verification.
 pub const panic = @import("lib/panic.zig");
 
 const WIDE_INT_CHUNK_BITS: u16 = 64;

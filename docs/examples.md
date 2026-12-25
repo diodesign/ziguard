@@ -1,8 +1,8 @@
 # Examples walkthrough
 
 The `examples/` directory provides a progressive tour of every verification
-capability in ziguard, culminating in a complete standalone Zig `0.17.0`
-package under `examples/showcase/` that adopts ziguard via `build.zig.zon` and
+capability in ziguard, culminating in a complete standalone Zig package under
+`examples/showcase/` that adopts ziguard via `build.zig.zon` and
 `ziguard.addVerifyStep`.
 
 ## Capability matrix
@@ -17,7 +17,7 @@ package under `examples/showcase/` that adopts ziguard via `build.zig.zon` and
 | Reachability | `examples/reachability/vacuous.zig` | Fail (`0/1 cover`) | Contradictory `ziguard.assume` caught loudly by default `--cover cover` checking. |
 | Reachability | `examples/reachability/branches.zig` | Pass (`6/6 cover`) | Finite state-machine safety invariants with 100% branch reachability. |
 | Rich Zig types | `examples/structures/page_entry.zig` | Pass (`8/8 cover`) | `packed struct(u64)`, `extern struct`, exhaustive and non-exhaustive enums, backing-array slices, and Not-a-Number (NaN)-safe `f32`/`f64` math. |
-| Full project | `examples/showcase/` | Pass (`host` + `riscv64-freestanding`) | Standalone Zig `0.17.0` package adopting ziguard with `--dep` imports and a negative demo proof. |
+| Full project | `examples/showcase/` | Pass (`host` + `riscv64-freestanding`) | Standalone Zig package adopting ziguard with `--dep` imports and a negative demo proof. |
 
 ## Running the tour
 
@@ -146,8 +146,8 @@ together in one harness:
 
 ## Standalone showcase project (`examples/showcase/`)
 
-`examples/showcase/` is a complete, offline Zig `0.17.0` package demonstrating
-how an external project adopts ziguard using `build.zig.zon` and
+`examples/showcase/` is a complete, offline Zig package demonstrating how an
+external project adopts ziguard using `build.zig.zon` and
 `ziguard.addVerifyStep`.
 
 ### Project layout
@@ -157,7 +157,7 @@ how an external project adopts ziguard using `build.zig.zon` and
 | `examples/showcase/build.zig.zon` | Declares `ziguard` as a dependency via `.path = "../.."`. |
 | `examples/showcase/build.zig` | Wires `build`, `run`, `test`, and multi-target `verify` steps (`host` and `riscv64-freestanding`) from a single `Layout` struct. |
 | `examples/showcase/src/range_alloc.zig` | Production address-range library with co-located unit tests (power-of-two alignment, half-open overlap, checked splitting, and saturating bounds). |
-| `examples/showcase/src/main.zig` | Runnable CLI demo using Zig `0.17.0` `std.process.Init` and `std.Io.File.Writer`. |
+| `examples/showcase/src/main.zig` | Runnable CLI demo using `std.process.Init` and `std.Io.File.Writer`. |
 | `examples/showcase/proofs/range_alloc.zig` | Formal proof harness directly importing `@import("range_alloc")` so the compiler enforces zero drift between proof and production code. |
 | `examples/showcase/proofs/buggy_demo.zig` | Documented negative demo catching an intentional off-by-one overlap bug with a mapped `.zig:line:col` counterexample. |
 

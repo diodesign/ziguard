@@ -1,6 +1,6 @@
 /*
  * cbmc.h - Minimal, sound CBMC 6.8.0 compatibility shim for
- * Zig 0.17.0 C backend (`zig build-obj -ofmt=c`) output.
+ * Zig C backend (`zig build-obj -ofmt=c`) output.
  *
  * Inject via `goto-cc -include shim/cbmc.h -I <zig-lib-dir> ...`.
  * CBMC 6.8.0's `cbmc --include` parser lacks an argument specifier, so pass
@@ -14,7 +14,7 @@
  * `__CPROVER_assume(0)`) without pulling in hosted `std.debug.defaultPanic`.
  *
  * Every definition below addresses an observed CBMC 6.8.0 incompatibility with
- * Zig 0.17.0 `-ofmt=c` / `zig.h` output and never weakens any safety check.
+ * Zig `-ofmt=c` / `zig.h` output and never weakens any safety check.
  */
 #ifndef ZIGUARD_CBMC_H
 #define ZIGUARD_CBMC_H
@@ -104,7 +104,7 @@ static inline void ziguard_trap(void) {
 #define __builtin_extract_return_addr(addr) (addr)
 
 /*
- * 5. `ziguard.panic` Zig 0.17.0 runtime safety panic hooks:
+ * 5. `ziguard.panic` Zig runtime safety panic hooks:
  *    Each Zig safety check in `ziguard.panic` routes directly to a dedicated
  *    `static inline` helper below that emits `__CPROVER_assert(0, msg)`
  *    followed by `__CPROVER_assume(0)`. Using `static inline` prevents

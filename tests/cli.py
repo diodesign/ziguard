@@ -4,7 +4,7 @@
 Exercises `ziguard list`, `ziguard verify`, `--json`, source-location mapping,
 counterexample extraction, null/dangling pointer & `@intCast` failures,
 cover/unwind/bloat enforcement, target layout checks, security hardening
-(`hardening.py`), and an external Zig 0.17.0 consumer project (`consumer.py`).
+(`hardening.py`), and an external Zig consumer project (`consumer.py`).
 """
 
 from __future__ import annotations

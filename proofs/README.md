@@ -48,5 +48,5 @@ modeled domain. Unit and integration tests validate the remaining TCB:
   `tests/cases.json` continuously audits `zig build-obj -ofmt=c`, `goto-cc`,
   `cbmc`, and `shim/cbmc.h`. See
   [`docs/architecture.md`](../docs/architecture.md) for known upstream Zig
-  `0.17.0 -ofmt=c` limitations (`@enumFromInt`, `@errorCast`, and cross-buffer
+  `-ofmt=c` limitations (`@enumFromInt`, `@errorCast`, and cross-buffer
   `@memcpy`).

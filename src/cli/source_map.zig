@@ -1,6 +1,6 @@
 //! Maps CBMC C-file failure locations back to original `.zig` sources.
 //!
-//! Supports both C `#line <N> "<file>"` directives and Zig 0.17.0 `-ofmt=c`
+//! Supports both C `#line <N> "<file>"` directives and Zig `-ofmt=c`
 //! debug comments (`/* module.func */`, `/* module.Type.method */`,
 //! `/* rel_line:col */`, and `/* inline:... */`).
 

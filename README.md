@@ -42,7 +42,7 @@ programs and proofs provided with ziguard.
 
 Install these tools in `PATH` on the host build machine:
 
-- Zig `0.17.0` (`zig`)
+- Zig `0.17.0` or higher (`zig`)
 - CBMC `6.8.0` or newer (`cbmc` and `goto-cc`)
 - Host C compiler (`gcc` or `clang`, used by `goto-cc`'s C preprocessor)
 - Python 3 and `bash` (only for `zig build self-test`)

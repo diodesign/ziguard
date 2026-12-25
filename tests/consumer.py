@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""External downstream Zig 0.17.0 consumer test for `ziguard.addVerifyStep`.
+"""External downstream Zig consumer test for `ziguard.addVerifyStep`.
 
 Creates an isolated temp Zig package depending on ziguard via build.zig.zon,
 verifies a directly imported production module targeting riscv64-freestanding

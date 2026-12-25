@@ -336,7 +336,7 @@ fn runZigBuildC(
         const msg = try proc.formatToolSpawnError(
             gpa,
             "zig",
-            "install Zig 0.17.0",
+            "install Zig >= 0.17.0",
             err,
         );
         return .{ .kind = .tool_error, .message = msg };
@@ -431,7 +431,7 @@ fn discoverZigLibDir(
         return .{ .err = try proc.formatToolSpawnError(
             gpa,
             "zig",
-            "install Zig 0.17.0",
+            "install Zig >= 0.17.0",
             err,
         ) };
     };

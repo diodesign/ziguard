@@ -9,7 +9,7 @@ proofs, and documentation follow the engineering, soundness, and style rules in
 1. Read [`docs/development.md`](docs/development.md) for priority rules
    (**Safety > Security > Soundness > Correctness > Maintainability**),
    structural limits (`<= 80` columns, `<= 500` lines per source or script
-   file), idiomatic Zig `0.17.0` requirements, and documentation guidelines.
+   file), idiomatic Zig requirements, and documentation guidelines.
 2. Back every new verification check or bug class with both a **must-pass**
    proof (including `ziguard.cover` reachability) and a **must-fail** proof.
 3. Run all four pre-commit verification gates locally:

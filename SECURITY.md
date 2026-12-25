@@ -31,7 +31,7 @@ In-scope reports include:
 
 - **Soundness bugs**: silent false passes, weakened C Bounded Model Checker
   (CBMC) flags, missed Zig runtime safety hooks (excluding documented upstream
-  Zig `0.17.0 -ofmt=c` omissions in
+  Zig `-ofmt=c` backend omissions in
   [`docs/architecture.md`](docs/architecture.md)), target Application Binary
   Interface (ABI) or byte-order mismatches, or unsound `shim/cbmc.h` polyfills.
 - **CLI and pipeline security**: command injection, Current Working Directory

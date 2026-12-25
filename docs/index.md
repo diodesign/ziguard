@@ -13,9 +13,9 @@ with [`README.md`](../README.md).
 | Guide | Audience | Summary |
 | --- | --- | --- |
 | [Usage and CLI reference](usage.md) | Users and integrators | Writing `proof_*` harnesses, core primitives (`any`, `assume`, `assert`, `cover`), Command-Line Interface (CLI) flags and exit codes, JavaScript Object Notation (JSON) output, and `build.zig` integration via `ziguard.addVerifyStep`. |
-| [Examples walkthrough](examples.md) | New users | Progressive tour of alignment bugs, runtime safety hooks, bounded loops, reachability checks, rich Zig types, and the standalone `examples/showcase/` Zig `0.17.0` package. |
+| [Examples walkthrough](examples.md) | New users | Progressive tour of alignment bugs, runtime safety hooks, bounded loops, reachability checks, rich Zig types, and the standalone `examples/showcase/` Zig package. |
 | [Architecture and technical details](architecture.md) | Maintainers and auditors | Seven-stage verification pipeline, all 28 Zig runtime safety panic hooks, `shim/cbmc.h` design, target layout and byte-order matching, source mapping, security hardening, repository layout, formal self-verification proofs, and self-test invariants. |
-| [Development and review standards](development.md) | Contributors | Priority hierarchy, structural and formatting rules, idiomatic Zig `0.17.0` standards, memory ownership discipline, security mandates, documentation style, and pre-commit verification gates. |
+| [Development and review standards](development.md) | Contributors | Priority hierarchy, structural and formatting rules, idiomatic Zig standards, memory ownership discipline, security mandates, documentation style, and pre-commit verification gates. |
 
 ## Where to start
 
@@ -35,7 +35,7 @@ with [`README.md`](../README.md).
 | --- | --- |
 | [`README.md`](../README.md) | Project overview, prerequisites, quick start, contributing pointers, and legal notice. |
 | [`examples/README.md`](../examples/README.md) | Quick reference for running the guided tour under `examples/`. |
-| [`examples/showcase/README.md`](../examples/showcase/README.md) | Standalone Zig `0.17.0` consumer package guide. |
+| [`examples/showcase/README.md`](../examples/showcase/README.md) | Standalone Zig consumer package guide. |
 | [`proofs/README.md`](../proofs/README.md) | Inventory of ziguard's formal self-verification proofs and Trusted Computing Base (TCB). |
 | [`tests/README.md`](../tests/README.md) | Drift-prevention, CLI, hardening, consumer, and examples integration test suites. |
 | [`LICENSE.md`](../LICENSE.md) | Full MIT License text. |

@@ -1,6 +1,6 @@
 //! Correlates CBMC counterexample trace assignments with Zig variable names.
 //!
-//! Uses Zig 0.17.0 `-ofmt=c` `/* dbg_var_val:<name> */` and
+//! Uses Zig's `-ofmt=c` `/* dbg_var_val:<name> */` and
 //! `/* dbg_var_ptr:<name> */` comments while verifying the C LHS matches the
 //! trace step so call-argument assignments are never misattributed.
 

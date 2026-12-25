@@ -1,4 +1,4 @@
-//! Runnable Zig 0.17.0 CLI demo showcasing `range_alloc`.
+//! Runnable Zig CLI demo showcasing `range_alloc`.
 
 const std = @import("std");
 const Io = std.Io;

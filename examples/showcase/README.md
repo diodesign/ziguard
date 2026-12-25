@@ -1,6 +1,6 @@
 # ziguard standalone showcase project
 
-This directory is a complete, offline Zig `0.17.0` package demonstrating how an
+This directory is a complete, offline Zig package demonstrating how an
 external project adopts ziguard using `build.zig.zon` and
 `ziguard.addVerifyStep`. See [`docs/examples.md`](../../docs/examples.md) and
 [`docs/usage.md`](../../docs/usage.md) for the full documentation.
@@ -12,7 +12,7 @@ external project adopts ziguard using `build.zig.zon` and
 | `build.zig.zon` | Declares `ziguard` as a dependency via `.path = "../.."`. |
 | `build.zig` | Wires `build`, `run`, `test`, and multi-target `verify` steps (`host` and `riscv64-freestanding`) from a single `Layout` struct. |
 | `src/range_alloc.zig` | Production address-range library with co-located unit tests (power-of-two alignment, half-open overlap, checked splitting, and saturating bounds). |
-| `src/main.zig` | Runnable Command-Line Interface (CLI) demo using Zig `0.17.0` `std.process.Init` and `std.Io.File.Writer`. |
+| `src/main.zig` | Runnable Command-Line Interface (CLI) demo using `std.process.Init` and `std.Io.File.Writer`. |
 | `proofs/range_alloc.zig` | Formal proof harness directly importing `@import("range_alloc")` so the compiler enforces zero drift between proof and production code. |
 | `proofs/buggy_demo.zig` | Documented negative demo catching an intentional off-by-one overlap bug with a mapped `.zig:line:col` counterexample. |
 

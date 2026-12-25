@@ -1,8 +1,8 @@
 //! AST-based Zig proof harness discovery and container-qualified function
 //! indexing.
 //!
-//! Uses Zig 0.17.0's `std.zig.Ast` parser so comments, string literals,
-//! non-exported functions, and parameterized functions are never mistaken for
+//! Uses Zig's `std.zig.Ast` parser so comments, string literals, non-exported
+//! functions, and parameterized functions are never mistaken for
 //! `pub export fn proof_*()` harnesses, and nested methods preserve container
 //! qualification (e.g. `Alpha.check` vs `Beta.check`).
 

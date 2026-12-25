@@ -1,14 +1,14 @@
-//! Loop-free Zig 0.17.0 panic handler namespace for CBMC verification.
+//! Loop-free Zig panic handler namespace for CBMC verification.
 //!
 //! Proof harness root files should declare `pub const panic = ziguard.panic;`.
 //! On hosted targets (such as `x86_64-linux`), `std.debug.defaultPanic` pulls
 //! in ELF/DWARF unwinding, `std.Io.Threaded`, `std.Io.Writer` formatting
 //! loops, and allocator machinery on every Zig runtime safety check, which
 //! bloats emitted C and causes CBMC timeouts or memory blowups. Setting
-//! `pub const panic = ziguard.panic;` routes every Zig 0.17.0 runtime safety
-//! check directly to a specific CBMC `__CPROVER_assert(0, "Zig panic: ...")`
-//! plus `__CPROVER_assume(0)` helper with zero formatting loops on both
-//! hosted and freestanding targets.
+//! `pub const panic = ziguard.panic;` routes every Zig runtime safety check
+//! directly to a specific CBMC `__CPROVER_assert(0, "Zig panic: ...")` plus
+//! `__CPROVER_assume(0)` helper with zero formatting loops on both hosted and
+//! freestanding targets.
 
 const std = @import("std");
 

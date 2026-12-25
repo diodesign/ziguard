@@ -1,7 +1,7 @@
 # ziguard guided examples tour
 
 This directory provides a progressive tour of every verification capability in
-ziguard, culminating in a standalone Zig `0.17.0` package under
+ziguard, culminating in a standalone Zig package under
 [`showcase/`](showcase/README.md) that adopts ziguard via `build.zig.zon` and
 `ziguard.addVerifyStep`. For the complete guided walkthrough, see
 [`docs/examples.md`](../docs/examples.md).
@@ -18,7 +18,7 @@ ziguard, culminating in a standalone Zig `0.17.0` package under
 | Reachability | `reachability/vacuous.zig` | Fail (`0/1 cover`) | Contradictory `ziguard.assume` caught loudly by default `--cover cover` checking. |
 | Reachability | `reachability/branches.zig` | Pass (`6/6 cover`) | Finite state-machine safety invariants with 100% branch reachability. |
 | Rich Zig types | `structures/page_entry.zig` | Pass (`8/8 cover`) | `packed struct(u64)`, `extern struct`, exhaustive and non-exhaustive enums, backing-array slices, and Not-a-Number (NaN)-safe `f32`/`f64` math. |
-| Full project | `showcase/` | Pass (`host` + `riscv64-freestanding`) | Standalone Zig `0.17.0` package adopting ziguard with `--dep` imports and a negative demo proof. |
+| Full project | `showcase/` | Pass (`host` + `riscv64-freestanding`) | Standalone Zig package adopting ziguard with `--dep` imports and a negative demo proof. |
 
 ## Running the tour
 
@@ -91,5 +91,5 @@ zig build verify-examples
 ## Adopting ziguard in your own Zig project
 
 Read [`showcase/README.md`](showcase/README.md) for a complete, offline
-copy-pasteable Zig `0.17.0` package showing `build.zig.zon`, `build.zig`,
-unit tests, cross-target verification, and compiler-enforced `--dep` imports.
+copy-pasteable Zig package showing `build.zig.zon`, `build.zig`, unit tests,
+cross-target verification, and compiler-enforced `--dep` imports.
