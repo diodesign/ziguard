@@ -2,26 +2,33 @@ name: CI
 
 on:
   push:
-    branches: [main, devel]
-  pull_request:
+    branches: [stable]
+  workflow_dispatch:
 
-permissions:
-  contents: read
+permissions: {}
 
 jobs:
   verify:
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - name: Install Zig (>= 0.17.0)
-        uses: mlugg/setup-zig@v2
+        uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
 
       - name: Install CBMC 6.8.0
         run: |
           CBMC_DEB=ubuntu-24.04-cbmc-6.8.0-Linux.deb
+          CBMC_SHA256="5c38bc8da449566b6ad1c8275b2f8119"
+          CBMC_SHA256="${CBMC_SHA256}b86dfb7a965cb8a0505a0b4688647eb0"
           curl -fsSL -o "/tmp/${CBMC_DEB}" \
             "https://github.com/diffblue/cbmc/releases/download/cbmc-6.8.0/${CBMC_DEB}"
+          echo "${CBMC_SHA256}  /tmp/${CBMC_DEB}" | sha256sum -c -
           sudo apt-get update
           sudo apt-get install -y "/tmp/${CBMC_DEB}"
           rm -f "/tmp/${CBMC_DEB}"

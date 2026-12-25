@@ -51,18 +51,24 @@ def _check_cwd_hijack_and_bloat(
     (evil / "buggy.zig").write_text(
         'const ziguard = @import("ziguard");\n'
         "pub const panic = ziguard.panic;\n"
-        "pub export fn proof_hijack() void {\n"
+        "pub export fn proof_hijack_overflow() void {\n"
         "    const a = ziguard.any(u32);\n"
         "    const b = ziguard.any(u32);\n"
         "    const c = a + b;\n"
-        '    ziguard.assert(false, "must fail");\n'
         "    ziguard.cover(c == 0);\n"
+        "}\n"
+        "pub export fn proof_hijack_assert() void {\n"
+        '    ziguard.assert(false, "must fail");\n'
+        "    ziguard.cover(true);\n"
         "}\n",
         encoding="utf-8",
     )
     hijack = run_cmd([ziguard, "verify", "buggy.zig"], cwd=evil)
     assert hijack.returncode != 0, "CWD shim hijacked verification!"
-    assert_contains(hijack.stdout, "Zig panic: integer overflow", "hijack")
+    assert_contains(hijack.stdout, "Zig panic: integer overflow", "hijack_ov")
+    assert_contains(
+        hijack.stdout, "ziguard.assert failed: must fail", "hijack_assert"
+    )
 
     # 2. Bloat detection when `pub const panic = ziguard.panic;` is missing.
     bloat = root / "no_panic_hook.zig"
