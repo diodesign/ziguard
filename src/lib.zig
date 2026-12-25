@@ -63,9 +63,9 @@ pub inline fn cover(cond: bool) void {
 /// Supported types:
 /// - `void`
 /// - `bool`
-/// - Signed and unsigned integers of any bit width (`i8`..`i128`, `u8`..`u128`,
-///   `isize`, `usize`, and arbitrary-width integers such as `u1`, `u3`, `i7`,
-///   `u12`, `u24`) with exact value domain
+/// - Signed and unsigned integers of any bit width (`i8`..`i256`+,
+///   `u8`..`u256`+, `isize`, `usize`, and arbitrary-width integers such as
+///   `u1`, `u3`, `i7`, `u12`, `u24`) with exact value domain
 /// - IEEE-754 floating-point types `f32` and `f64`
 /// - Enums (exhaustive enums are constrained to valid declared tags via
 ///   `assume`; non-exhaustive enums range over all values of their backing

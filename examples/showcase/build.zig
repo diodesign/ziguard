@@ -50,11 +50,13 @@ pub fn build(b: *std.Build) void {
     const verify_host = ziguard.addVerifyStep(b, ziguard_dep, .{
         .root_source_file = b.path(Layout.verify_range_alloc),
         .imports = &proof_imports,
+        .passthru_args = false,
     });
     const verify_riscv = ziguard.addVerifyStep(b, ziguard_dep, .{
         .root_source_file = b.path(Layout.verify_range_alloc),
         .imports = &proof_imports,
         .target = "riscv64-freestanding",
+        .passthru_args = false,
     });
 
     const verify_step = b.step(
@@ -63,4 +65,23 @@ pub fn build(b: *std.Build) void {
     );
     verify_step.dependOn(verify_host);
     verify_step.dependOn(verify_riscv);
+
+    const verify_host_step = b.step(
+        "verify-host",
+        "Run formal proofs on host (accepts passthrough flags)",
+    );
+    verify_host_step.dependOn(ziguard.addVerifyStep(b, ziguard_dep, .{
+        .root_source_file = b.path(Layout.verify_range_alloc),
+        .imports = &proof_imports,
+    }));
+
+    const verify_riscv_step = b.step(
+        "verify-riscv",
+        "Run formal proofs on riscv64-freestanding (accepts passthrough flags)",
+    );
+    verify_riscv_step.dependOn(ziguard.addVerifyStep(b, ziguard_dep, .{
+        .root_source_file = b.path(Layout.verify_range_alloc),
+        .imports = &proof_imports,
+        .target = "riscv64-freestanding",
+    }));
 }

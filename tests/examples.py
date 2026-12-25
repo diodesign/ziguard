@@ -19,6 +19,7 @@ Verifies:
 from __future__ import annotations
 
 import json
+import os
 import sys
 import tempfile
 from pathlib import Path
@@ -300,18 +301,24 @@ def main() -> int:
     ziguard = str(Path(sys.argv[1]).resolve())
     repo = Path(__file__).resolve().parent.parent
 
-    before_tmp = set(Path("/tmp").glob("ziguard-run-*"))
+    with tempfile.TemporaryDirectory(prefix="ziguard-ex-tmp-") as iso_tmp:
+        prev_tmpdir = os.environ.get("TMPDIR")
+        os.environ["TMPDIR"] = iso_tmp
+        try:
+            test_list_all_examples(ziguard, repo)
+            test_must_pass_examples(ziguard, repo)
+            test_must_fail_examples(ziguard, repo)
+            test_standalone_showcase(ziguard, repo)
+            test_bloat_lexer_bypass_regression(ziguard, repo)
+        finally:
+            if prev_tmpdir is None:
+                os.environ.pop("TMPDIR", None)
+            else:
+                os.environ["TMPDIR"] = prev_tmpdir
 
-    test_list_all_examples(ziguard, repo)
-    test_must_pass_examples(ziguard, repo)
-    test_must_fail_examples(ziguard, repo)
-    test_standalone_showcase(ziguard, repo)
-    test_bloat_lexer_bypass_regression(ziguard, repo)
-
-    after_tmp = set(Path("/tmp").glob("ziguard-run-*"))
-    leaked = after_tmp - before_tmp
-    if leaked:
-        raise AssertionError(f"leaked temporary directories: {sorted(leaked)}")
+        leaked = sorted(Path(iso_tmp).glob("ziguard-run-*"))
+        if leaked:
+            raise AssertionError(f"leaked temporary directories: {leaked}")
 
     print(
         "ziguard examples & standalone showcase integration tests: ALL PASSED"

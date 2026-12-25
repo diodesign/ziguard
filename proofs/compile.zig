@@ -119,6 +119,11 @@ pub export fn proof_detect_bloat_known_markers() void {
         "parseZigEnvLibDir extracts .lib_dir rather than .zig_exe",
     );
     ziguard.assert(
+        compile.parseZigEnvLibDir(".lib_dir = null,\n .other = \"/x\"") ==
+            null,
+        "parseZigEnvLibDir does not cross newlines into other fields",
+    );
+    ziguard.assert(
         compile.detectBloatSymbol("debug_defaultPanic__") != null,
         "defaultPanic bloat marker detected",
     );
@@ -131,15 +136,24 @@ pub export fn proof_detect_bloat_known_markers() void {
         "Io_Threaded bloat marker detected",
     );
     ziguard.assert(
-        compile.detectBloatSymbol("struct Dwarf_") != null,
+        compile.detectBloatSymbol("struct Dwarf_1") != null,
         "Dwarf bloat marker detected",
+    );
+    ziguard.assert(
+        compile.detectBloatSymbol("struct Dwarf_Header_1") == null,
+        "user file Dwarf.zig struct does not trigger bloat false positive",
+    );
+    ziguard.assert(
+        compile.detectBloatSymbol("void my_debug_Dwarf_helper(void) {}") ==
+            null,
+        "prefixed user helper does not trigger bloat false positive",
     );
     ziguard.assert(
         compile.detectBloatSymbol("debug_Dwarf_1") != null,
         "debug_Dwarf_ bloat marker detected",
     );
     ziguard.assert(
-        compile.detectBloatSymbol("\"struct Dwarf_\"") == null,
+        compile.detectBloatSymbol("\"struct Dwarf_1\"") == null,
         "quoted string literals do not trigger bloat false positives",
     );
     ziguard.assert(

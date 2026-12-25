@@ -23,6 +23,7 @@ def test_security_and_hardening_regressions(ziguard: str, repo: Path) -> None:
         _check_cwd_hijack_and_bloat(ziguard, repo, root)
         _check_dep_graph_and_relative_imports(ziguard, repo, root)
         _check_target_layout_guards(ziguard, repo)
+        _check_assert_and_review_regressions(ziguard, repo, root)
         _check_diagnostics_and_resource_bounds(ziguard, repo, root)
 
 
@@ -261,6 +262,121 @@ def _check_target_layout_guards(ziguard: str, repo: Path) -> None:
         assert_contains(
             row["reason"], "does not match host", f"layout_{bad_target}"
         )
+
+
+def _check_assert_and_review_regressions(
+    ziguard: str, repo: Path, root: Path
+) -> None:
+    # 5b. Dynamic/runtime assert messages must never inherit an earlier
+    #     passing literal, and UTF-8 octal escapes must decode cleanly.
+    am = root / "assert_msgs.zig"
+    am.write_text(
+        'const ziguard = @import("ziguard");\n'
+        "pub const panic = ziguard.panic;\n"
+        "pub export fn proof_dyn_after_pass() void {\n"
+        "    const x = ziguard.any(u8);\n"
+        "    var buf = [4]u8{ 'd', 'y', 'n', '!' };\n"
+        "    buf[0] = if (x == 0) 'A' else 'B';\n"
+        '    ziguard.assert(true, "EARLIER PASSING");\n'
+        "    ziguard.assert(x < 10, &buf);\n"
+        "    ziguard.cover(true);\n"
+        "}\n"
+        "pub export fn proof_branch_after_pass() void {\n"
+        "    const x = ziguard.any(u8);\n"
+        '    ziguard.assert(true, "EARLIER BRANCH PASSING");\n'
+        '    const msg: []const u8 = if (x == 100) "hi" else "lo";\n'
+        "    ziguard.assert(x < 10, msg);\n"
+        "    ziguard.cover(true);\n"
+        "}\n"
+        "pub export fn proof_utf8_assert() void {\n"
+        "    const x = ziguard.any(u8);\n"
+        '    ziguard.assert(x < 10, "caf\\xc3\\xa9");\n'
+        "    ziguard.cover(true);\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    am_res = run_cmd([ziguard, "verify", "--json", str(am)], cwd=repo)
+    assert am_res.returncode == 1
+    am_rows = {r["function"]: r for r in json.loads(am_res.stdout)["results"]}
+    assert am_rows["proof_dyn_after_pass"]["reason"] == "ziguard.assert failed"
+    assert (
+        am_rows["proof_branch_after_pass"]["reason"] == "ziguard.assert failed"
+    )
+    assert (
+        am_rows["proof_utf8_assert"]["reason"] == "ziguard.assert failed: café"
+    )
+
+    # 5c. Disjoint @memcpy surfaces actionable @memmove hint; @memmove passes.
+    mc = root / "memcpy_hint.zig"
+    mc.write_text(
+        'const ziguard = @import("ziguard");\n'
+        "pub const panic = ziguard.panic;\n"
+        "pub export fn proof_memcpy_disjoint() void {\n"
+        "    var dst = ziguard.any([4]u8);\n"
+        "    const src = ziguard.any([4]u8);\n"
+        "    @memcpy(&dst, &src);\n"
+        "    ziguard.cover(dst[0] == 1);\n"
+        "}\n"
+        "pub export fn proof_memmove_disjoint() void {\n"
+        "    var dst = ziguard.any([4]u8);\n"
+        "    const src = ziguard.any([4]u8);\n"
+        "    @memmove(&dst, &src);\n"
+        '    ziguard.assert(dst[0] == src[0], "first byte matches");\n'
+        "    ziguard.cover(dst[0] == 1);\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    mc_fail = run_cmd(
+        [ziguard, "verify", "--json", "--filter", "memcpy", str(mc)], cwd=repo
+    )
+    assert mc_fail.returncode == 1
+    mc_row = json.loads(mc_fail.stdout)["results"][0]
+    assert_contains(mc_row["reason"], "same object violation", "memcpy_hint")
+    assert_contains(mc_row["reason"], "@memmove", "memcpy_hint")
+
+    mc_ok = run_cmd(
+        [ziguard, "verify", "--filter", "memmove", str(mc)], cwd=repo
+    )
+    assert mc_ok.returncode == 0, mc_ok.stdout
+
+    # 5d. File named Dwarf.zig must not trigger false-positive bloat_error,
+    #     unused missing --dep must emit structured JSON compile_error, and
+    #     `./Dwarf.zig` + `Dwarf.zig` must deduplicate cleanly.
+    dwarf = root / "Dwarf.zig"
+    dwarf.write_text(
+        'const ziguard = @import("ziguard");\n'
+        "pub const panic = ziguard.panic;\n"
+        "const Header = struct { x: u32 };\n"
+        "fn my_debug_Dwarf_helper(h: Header) u32 { return h.x; }\n"
+        "pub export fn proof_dwarf_ok() void {\n"
+        "    const h = ziguard.any(Header);\n"
+        '    ziguard.assert(my_debug_Dwarf_helper(h) == h.x, "id");\n'
+        "    ziguard.cover(h.x == 0);\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    dw_ok = run_cmd(
+        [ziguard, "verify", "--json", "Dwarf.zig", "./Dwarf.zig"], cwd=root
+    )
+    assert dw_ok.returncode == 0, dw_ok.stdout
+    dw_data = json.loads(dw_ok.stdout)
+    assert dw_data["total"] == 1 and dw_data["passed"] == 1, dw_data
+
+    bad_dep = run_cmd(
+        [
+            ziguard,
+            "verify",
+            "--json",
+            "--dep",
+            "unused=/nonexistent/missing_dep.zig",
+            str(dwarf),
+        ],
+        cwd=repo,
+    )
+    assert bad_dep.returncode == 1
+    bad_dep_row = json.loads(bad_dep.stdout)["results"][0]
+    assert bad_dep_row["status"] == "compile_error", bad_dep_row
+    assert_contains(bad_dep_row["reason"], "unused", "unused_dep_json")
 
 
 def _check_diagnostics_and_resource_bounds(

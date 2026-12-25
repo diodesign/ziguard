@@ -186,7 +186,7 @@ pub fn getString(obj: std.json.ObjectMap, key: []const u8) ?[]const u8 {
 
 pub fn parseUsize(val: std.json.Value) ?usize {
     return switch (val) {
-        .integer => |n| if (n >= 0) @intCast(n) else null,
+        .integer => |n| std.math.cast(usize, n),
         .string => |s| std.fmt.parseInt(usize, s, 10) catch null,
         else => null,
     };

@@ -65,6 +65,7 @@ pub fn runVerification(
     io: Io,
     cfg: *const args_mod.ParsedArgs,
     harnesses: []const discover.Harness,
+    tmp_root: ?[]const u8,
 ) !RunReport {
     var report: RunReport = .{};
     errdefer report.deinit(gpa);
@@ -74,7 +75,7 @@ pub fn runVerification(
     var paths = try compile.resolveToolPaths(gpa, io, cfg);
     defer paths.deinit(gpa);
 
-    const tmp_dir = try proc.createTempWorkspace(gpa, io);
+    const tmp_dir = try proc.createTempWorkspace(gpa, io, tmp_root);
     defer {
         proc.cleanupTempWorkspace(io, tmp_dir);
         gpa.free(tmp_dir);
@@ -281,6 +282,15 @@ fn buildFailureResult(
     else
         "CBMC verification failed";
 
+    var loc = try source_map.mapFailureFromTrace(
+        gpa,
+        unit.c_text,
+        unit.c_path,
+        &unit.src_index,
+        parsed.trace.items,
+    );
+    errdefer if (loc) |*l| l.deinit(gpa);
+
     var enriched: ?[]u8 = null;
     defer if (enriched) |e| gpa.free(e);
     if (std.mem.eql(u8, base_reason, "ziguard.assert failed")) {
@@ -296,19 +306,25 @@ fn buildFailureResult(
                 .{custom_msg},
             );
         }
+    } else if (std.mem.startsWith(u8, base_reason, "same object violation")) {
+        if (loc) |l| {
+            if (std.mem.indexOf(u8, l.source_line, "@memcpy") != null) {
+                enriched = try gpa.print(
+                    "{s} (Zig 0.17 -ofmt=c emits cross-object pointer >= in " ++
+                        "@memcpy alias check; use @memmove or " ++
+                        "std.mem.copyForwards for disjoint buffers)",
+                    .{base_reason},
+                );
+            }
+        }
     }
 
     const reason = enriched orelse base_reason;
     var res = try makeErrorResult(gpa, harness, .failed, reason);
     errdefer res.deinit(gpa);
     res.properties_checked = parsed.total_properties;
-    res.location = try source_map.mapFailureFromTrace(
-        gpa,
-        unit.c_text,
-        unit.c_path,
-        &unit.src_index,
-        parsed.trace.items,
-    );
+    res.location = loc;
+    loc = null;
     res.counterexample = try cex.extractCounterexampleVars(
         gpa,
         unit.c_text,

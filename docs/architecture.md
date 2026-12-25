@@ -7,8 +7,8 @@ failures back to `.zig` sources, and verifies its own codebase.
 ## Verification pipeline
 
 Running `ziguard verify` executes seven deterministic stages inside an
-isolated, owner-only (`0o700`) temporary directory under `/tmp` that is always
-removed on exit:
+isolated, owner-only (`0o700`) temporary directory under `$TMPDIR` (defaulting
+to `/tmp`) that is always removed on exit:
 
 1. **Abstract Syntax Tree (AST) harness discovery** (`src/cli/discover.zig`):
    parses input `.zig` files with Zig's `std.zig.Ast` to locate top-level
@@ -50,8 +50,8 @@ removed on exit:
 On hosted targets (such as `x86_64-linux`), `std.debug.defaultPanic` pulls in
 ELF/DWARF unwinding, `std.Io.Threaded`, formatting loops, and allocator
 machinery on every Zig safety check, causing C bloat and CBMC timeouts.
-Setting `pub const panic = ziguard.panic;` routes all 28 Zig `0.17.0` runtime
-safety hooks (`call`, `sentinelMismatch`, `unwrapError`, `outOfBounds`,
+Setting `pub const panic = ziguard.panic;` wires all 28 Zig `0.17.0` runtime
+safety panic hooks (`call`, `sentinelMismatch`, `unwrapError`, `outOfBounds`,
 `startGreaterThanEnd`, `inactiveUnionField`, `sliceCastLenRemainder`,
 `reachedUnreachable`, `unwrapNull`, `castToNull`, `incorrectAlignment`,
 `invalidErrorCode`, `unexpectedErrorCode`, `integerOutOfBounds`,
@@ -59,7 +59,10 @@ safety hooks (`call`, `sentinelMismatch`, `unwrapError`, `outOfBounds`,
 `exactDivisionRemainder`, `integerPartOutOfBounds`, `corruptSwitch`,
 `shiftRhsTooBig`, `invalidEnumValue`, `forLenMismatch`, `copyLenMismatch`,
 `memcpyAlias`, `noreturnReturned`, and `loadUninstantiableType`) directly to
-loop-free `ziguard_panic_*` assertions with zero formatting overhead.
+loop-free `ziguard_panic_*` assertions with zero formatting overhead. Any
+check that Zig `0.17.0 -ofmt=c` emits routes straight to its corresponding
+CBMC assertion (see [TCB boundaries](#tcb-boundaries) for upstream Zig
+`-ofmt=c` omissions).
 
 A compile-time reflection unit test in `src/lib/panic.zig` asserts exact
 1-to-1 parity with `std.debug.no_panic` and `std.debug.simple_panic`.
@@ -174,6 +177,21 @@ via `--dep`:
 - **External toolchain binaries**: the 42-case drift-prevention suite in
   `tests/cases.json` continuously audits `zig build-obj -ofmt=c`, `goto-cc`,
   `cbmc`, and `shim/cbmc.h`.
+- **Known upstream Zig `0.17.0 -ofmt=c` limitations**:
+  - Zig `0.17.0`'s C backend omits runtime safety checks for `@enumFromInt`
+    (`invalidEnumValue`) and narrowing `@errorCast` (`unexpectedErrorCode`) in
+    both `Debug` and `ReleaseSafe`, even though both panic hooks are wired in
+    `ziguard.panic`. Use explicit validation (`std.meta.intToEnum` / `switch`)
+    when verifying untrusted tags or error sets.
+  - Zig `0.17.0`'s C backend emits cross-object pointer `>=` comparisons for
+    its `@memcpy` alias check, causing CBMC `--pointer-check` to reject valid
+    disjoint cross-buffer `@memcpy` calls with `same object violation`.
+    ziguard keeps `--pointer-check` enabled for null and dangling pointer
+    soundness, emits an actionable diagnostic hint on `@memcpy` lines, and
+    recommends `@memmove` or `std.mem.copyForwards` for disjoint buffers.
+  - Inside `@setRuntimeSafety(false)`, `unreachable` lowers to
+    `__builtin_unreachable()`, which CBMC treats as an assumption rather than
+    a trap.
 
 ## Self-test and integration suites
 

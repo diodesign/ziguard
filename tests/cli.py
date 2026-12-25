@@ -10,7 +10,9 @@ cover/unwind/bloat enforcement, target layout checks, security hardening
 from __future__ import annotations
 
 import json
+import os
 import sys
+import tempfile
 from pathlib import Path
 
 from consumer import (
@@ -244,18 +246,24 @@ def main() -> int:
     ziguard = str(Path(sys.argv[1]).resolve())
     repo = Path(__file__).resolve().parent.parent
 
-    before_tmp = set(Path("/tmp").glob("ziguard-run-*"))
+    with tempfile.TemporaryDirectory(prefix="ziguard-cli-tmp-") as iso_tmp:
+        prev_tmpdir = os.environ.get("TMPDIR")
+        os.environ["TMPDIR"] = iso_tmp
+        try:
+            test_align_up_cli(ziguard, repo)
+            test_drift_and_failure_modes(ziguard, repo)
+            test_security_and_hardening_regressions(ziguard, repo)
+            test_installed_prefix_beats_parent_shadowing(ziguard)
+            test_downstream_consumer_build_zig(repo)
+        finally:
+            if prev_tmpdir is None:
+                os.environ.pop("TMPDIR", None)
+            else:
+                os.environ["TMPDIR"] = prev_tmpdir
 
-    test_align_up_cli(ziguard, repo)
-    test_drift_and_failure_modes(ziguard, repo)
-    test_security_and_hardening_regressions(ziguard, repo)
-    test_installed_prefix_beats_parent_shadowing(ziguard)
-    test_downstream_consumer_build_zig(repo)
-
-    after_tmp = set(Path("/tmp").glob("ziguard-run-*"))
-    leaked = after_tmp - before_tmp
-    if leaked:
-        raise AssertionError(f"leaked temporary directories: {sorted(leaked)}")
+        leaked = sorted(Path(iso_tmp).glob("ziguard-run-*"))
+        if leaked:
+            raise AssertionError(f"leaked temporary directories: {leaked}")
 
     print(
         "ziguard CLI & downstream addVerifyStep integration tests: ALL PASSED"

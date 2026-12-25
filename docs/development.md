@@ -70,10 +70,11 @@ unverified code path, or an unchecked error is a P0 security defect.
   Checker (CBMC) directly via argv arrays (`std.process.spawn`), never through
   `sh -c` or string interpolation.
 - **Isolated temporary workspaces**: Sanitize ephemeral filenames derived
-  from harness or function names, reject path traversal and invalid target
-  files, pass `--cache-dir` inside the ephemeral temp directory so
-  verification never pollutes repository caches, and remove every ephemeral
-  directory via `defer` (never bypass cleanup traps with `exec`).
+  from harness or function names, honor `$TMPDIR` (falling back to `/tmp`),
+  reject path traversal and invalid target files, pass `--cache-dir` inside
+  the ephemeral temp directory so verification never pollutes repository
+  caches, and remove every ephemeral directory via `defer` (never bypass
+  cleanup traps with `exec`).
 - **Bounded execution and Denial of Service (DoS) prevention**: Bound every
   loop and queue, enforce an explicit timeout on every CBMC invocation, and
   cap captured `stdout` and `stderr` sizes so runaway traces cannot exhaust

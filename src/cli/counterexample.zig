@@ -182,6 +182,7 @@ pub fn extractAssertMessage(
     trace: []const cbmc.TraceEvent,
 ) !?[]u8 {
     var anon_sym: ?[]const u8 = null;
+    var saw_assert_msg_ptr = false;
 
     var i: usize = trace.len;
     while (i > 0) {
@@ -191,16 +192,20 @@ pub fn extractAssertMessage(
             std.mem.eql(u8, ev.function, "ziguard_assert") and
             std.mem.eql(u8, ev.lhs, "msg_ptr"))
         {
-            if (extractAnonIdent(ev.value_data)) |sym| {
-                anon_sym = sym;
-                break;
-            }
+            // Stop unconditionally on the innermost failing `ziguard_assert`
+            // frame so a dynamic/runtime message never falls back to an
+            // earlier passing assertion's string literal.
+            saw_assert_msg_ptr = true;
+            anon_sym = extractAnonIdent(ev.value_data);
+            break;
         }
     }
 
+    if (saw_assert_msg_ptr and anon_sym == null) return null;
+
     var c_lines: std.ArrayList([]const u8) = .empty;
     defer c_lines.deinit(gpa);
-    if (anon_sym == null) {
+    if (!saw_assert_msg_ptr) {
         try source_map.splitLines(gpa, c_text, &c_lines);
         var j: usize = trace.len;
         while (j > 0) {
@@ -212,10 +217,8 @@ pub fn extractAssertMessage(
             }
             const line = c_lines.items[ev.line - 1];
             if (std.mem.indexOf(u8, line, "ziguard_assert(") == null) continue;
-            if (extractAnonIdent(line)) |sym| {
-                anon_sym = sym;
-                break;
-            }
+            anon_sym = extractAnonIdent(line);
+            break;
         }
     }
 
@@ -255,6 +258,21 @@ fn lookupAnonCString(
         if (ch == '\\' and idx + 1 < raw.len) {
             idx += 1;
             const esc = raw[idx];
+            if (esc >= '0' and esc <= '7') {
+                var val: u16 = esc - '0';
+                var oct_digits: usize = 1;
+                while (oct_digits < 3 and idx + 1 < raw.len and
+                    raw[idx + 1] >= '0' and raw[idx + 1] <= '7')
+                {
+                    idx += 1;
+                    val = val * 8 + (raw[idx] - '0');
+                    oct_digits += 1;
+                }
+                if (val >= 0x20 and val <= 0xff and val != 0x7f) {
+                    try out.append(gpa, @intCast(val));
+                }
+                continue;
+            }
             const decoded: u8 = switch (esc) {
                 'n' => ' ',
                 'r' => continue,
@@ -369,8 +387,10 @@ test "extractCounterexampleVars correlates dbg_var_val and avoids clobber" {
 
         const assert_c =
             \\static struct arr_13s const __anon_42 = {"sum must wrap"};
+            \\static struct arr_10s const __anon_99 = {"caf\303\251!"};
             \\void proof_a(void) {
             \\ ziguard_assert(t0, ((uint8_t const *)&__anon_42), 13ul);
+            \\ ziguard_assert(t1, t_dyn, 4ul);
             \\}
         ;
         var assert_trace = [_]cbmc.TraceEvent{
@@ -393,6 +413,47 @@ test "extractCounterexampleVars correlates dbg_var_val and avoids clobber" {
         )).?;
         defer gpa.free(msg);
         try std.testing.expectEqualStrings("sum must wrap", msg);
+
+        var dyn_after_pass = [_]cbmc.TraceEvent{
+            assert_trace[0],
+            .{
+                .step_type = .assignment,
+                .file = @constCast("shim/cbmc.h"),
+                .function = @constCast("ziguard_assert"),
+                .line = 140,
+                .lhs = @constCast("msg_ptr"),
+                .value_data = @constCast("buf!0@1"),
+                .callee = @constCast(""),
+                .reason = @constCast(""),
+            },
+        };
+        try std.testing.expect((try extractAssertMessage(
+            gpa,
+            assert_c,
+            "/tmp/demo.c",
+            &dyn_after_pass,
+        )) == null);
+
+        var utf8_trace = [_]cbmc.TraceEvent{
+            .{
+                .step_type = .assignment,
+                .file = @constCast("shim/cbmc.h"),
+                .function = @constCast("ziguard_assert"),
+                .line = 140,
+                .lhs = @constCast("msg_ptr"),
+                .value_data = @constCast("__anon_99.array"),
+                .callee = @constCast(""),
+                .reason = @constCast(""),
+            },
+        };
+        const utf8_msg = (try extractAssertMessage(
+            gpa,
+            assert_c,
+            "/tmp/demo.c",
+            &utf8_trace,
+        )).?;
+        defer gpa.free(utf8_msg);
+        try std.testing.expectEqualStrings("café!", utf8_msg);
     }
     try std.testing.expectEqual(@as(usize, 0), safe.deinit());
 }

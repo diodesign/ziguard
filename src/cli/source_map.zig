@@ -174,10 +174,12 @@ pub fn isUserTraceFrame(
             std.fs.path.basename(c_path),
         );
     if (!same_c) return false;
-    if (std.mem.startsWith(u8, function, "ziguard_")) return false;
+    if (std.mem.eql(u8, function, "ziguard_assert")) return false;
+    if (std.mem.eql(u8, function, "ziguard_trap")) return false;
+    if (std.mem.startsWith(u8, function, "ziguard_panic_")) return false;
     if (std.mem.startsWith(u8, function, "lib_panic_")) return false;
     if (std.mem.startsWith(u8, function, "lib_any")) return false;
-    if (std.mem.startsWith(u8, function, "zig_")) return false;
+    if (std.mem.startsWith(u8, function, "zig_e___CPROVER_")) return false;
     if (std.mem.startsWith(u8, function, "__CPROVER_")) return false;
     return true;
 }
@@ -402,6 +404,22 @@ test "mapCLine resolves nested structs, block boundaries, and maxInt safely" {
 
         const unindexed = try mapCLine(gpa, c_lines.items, 18, &idx);
         try std.testing.expect(unindexed == null);
+
+        try std.testing.expect(
+            isUserTraceFrame("/tmp/a.c", "zig_parser_step__1", "/tmp/a.c"),
+        );
+        try std.testing.expect(
+            isUserTraceFrame("/tmp/a.c", "ziguard_demo_run__2", "/tmp/a.c"),
+        );
+        try std.testing.expect(
+            !isUserTraceFrame("/tmp/a.c", "ziguard_assert", "/tmp/a.c"),
+        );
+        try std.testing.expect(
+            !isUserTraceFrame("/tmp/a.c", "ziguard_panic_call", "/tmp/a.c"),
+        );
+        try std.testing.expect(
+            !isUserTraceFrame("/tmp/a.c", "zig_e___CPROVER_cover", "/tmp/a.c"),
+        );
     }
     try std.testing.expectEqual(@as(usize, 0), safe.deinit());
 }

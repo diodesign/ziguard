@@ -187,9 +187,31 @@ pub fn compileFileUnit(
 
     var src_index: source_map.SourceIndex = .{};
     errdefer src_index.deinit(gpa);
-    try src_index.addFile(gpa, io, null, true, zig_file);
+    src_index.addFile(gpa, io, null, true, zig_file) catch |err| {
+        if (err == error.OutOfMemory) return error.OutOfMemory;
+        const msg = try gpa.print(
+            "failed to index root source '{s}': {s}",
+            .{ zig_file, @errorName(err) },
+        );
+        src_index.deinit(gpa);
+        gpa.free(c_path);
+        gpa.free(goto_path);
+        gpa.free(c_text);
+        return .{ .err = .{ .kind = .compile_error, .message = msg } };
+    };
     for (cfg.deps.items) |dep| {
-        try src_index.addFile(gpa, io, dep.name, false, dep.path);
+        src_index.addFile(gpa, io, dep.name, false, dep.path) catch |err| {
+            if (err == error.OutOfMemory) return error.OutOfMemory;
+            const msg = try gpa.print(
+                "failed to index --dep '{s}={s}': {s}",
+                .{ dep.name, dep.path, @errorName(err) },
+            );
+            src_index.deinit(gpa);
+            gpa.free(c_path);
+            gpa.free(goto_path);
+            gpa.free(c_text);
+            return .{ .err = .{ .kind = .compile_error, .message = msg } };
+        };
     }
 
     return .{ .ok = .{

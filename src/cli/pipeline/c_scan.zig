@@ -18,9 +18,9 @@ const COMMENT_BLOAT_MARKER = "/* debug.defaultPanic";
 const NON_COMMENT_BLOAT_MARKERS = [_][]const u8{
     "debug_defaultPanic__",
     "struct Io_Threaded_",
-    "struct Dwarf_",
     "debug_Dwarf_",
 };
+const DIGIT_SUFFIXED_DWARF_MARKER = "struct Dwarf_";
 
 const LexState = enum {
     normal,
@@ -33,14 +33,15 @@ const LexState = enum {
 pub fn parseZigEnvLibDir(env_text: []const u8) ?[]const u8 {
     const needle = ".lib_dir";
     const start = std.mem.indexOf(u8, env_text, needle) orelse return null;
-    const eq = std.mem.indexOfScalarPos(u8, env_text, start, '=') orelse
-        return null;
-    const q1 = std.mem.indexOfScalarPos(u8, env_text, eq, '"') orelse
-        return null;
-    const q2 = std.mem.indexOfScalarPos(u8, env_text, q1 + 1, '"') orelse
+    const line_end = std.mem.indexOfScalarPos(u8, env_text, start, '\n') orelse
+        env_text.len;
+    const line = env_text[start..line_end];
+    const eq = std.mem.indexOfScalar(u8, line, '=') orelse return null;
+    const q1 = std.mem.indexOfScalarPos(u8, line, eq, '"') orelse return null;
+    const q2 = std.mem.indexOfScalarPos(u8, line, q1 + 1, '"') orelse
         return null;
     if (q2 <= q1 + 1) return null;
-    return env_text[q1 + 1 .. q2];
+    return line[q1 + 1 .. q2];
 }
 
 fn pathBasename(path: []const u8) []const u8 {
@@ -87,6 +88,13 @@ fn startsWithComptime(haystack: []const u8, comptime needle: []const u8) bool {
         if (haystack[idx] != b) return false;
     }
     return true;
+}
+
+fn isCIdentChar(ch: u8) bool {
+    return (ch >= 'a' and ch <= 'z') or
+        (ch >= 'A' and ch <= 'Z') or
+        (ch >= '0' and ch <= '9') or
+        ch == '_';
 }
 
 /// Scans emitted C text for hosted-panic bloat markers while lexing C string
@@ -165,9 +173,21 @@ pub fn detectBloatSymbol(c_text: []const u8) ?[]const u8 {
                         continue;
                     }
                 }
-                if (ch == 'd' or ch == 's') {
+                if ((ch == 'd' or ch == 's') and
+                    (i == 0 or !isCIdentChar(c_text[i - 1])))
+                {
                     inline for (NON_COMMENT_BLOAT_MARKERS) |sym| {
                         if (startsWithComptime(c_text[i..], sym)) return sym;
+                    }
+                    if (startsWithComptime(
+                        c_text[i..],
+                        DIGIT_SUFFIXED_DWARF_MARKER,
+                    ) and i + DIGIT_SUFFIXED_DWARF_MARKER.len < c_text.len) {
+                        const after =
+                            c_text[i + DIGIT_SUFFIXED_DWARF_MARKER.len];
+                        if (after >= '0' and after <= '9') {
+                            return DIGIT_SUFFIXED_DWARF_MARKER;
+                        }
                     }
                 }
             },
@@ -190,6 +210,13 @@ test "parseZigEnvLibDir, sanitizeStem, and detectBloatSymbol lexical safety" {
             "/opt/zig/lib",
             parseZigEnvLibDir(env_sample).?,
         );
+        const null_env =
+            \\.{
+            \\ .lib_dir = null,
+            \\ .global_cache_dir = "/tmp/cache",
+            \\}
+        ;
+        try std.testing.expect(parseZigEnvLibDir(null_env) == null);
 
         const stem = try sanitizeStem(gpa, "../../weird name;rm -rf.zig");
         defer gpa.free(stem);
@@ -213,6 +240,12 @@ test "parseZigEnvLibDir, sanitizeStem, and detectBloatSymbol lexical safety" {
         );
         try std.testing.expect(
             detectBloatSymbol("void proof_Dwarf_section() {}") == null,
+        );
+        try std.testing.expect(
+            detectBloatSymbol("struct Dwarf_Header_1 { int x; };") == null,
+        );
+        try std.testing.expect(
+            detectBloatSymbol("void my_debug_Dwarf_helper(void) {}") == null,
         );
         const lit = "const char *s = \"debug_defaultPanic__\";";
         try std.testing.expect(detectBloatSymbol(lit) == null);

@@ -31,12 +31,14 @@ zig build verify
 `zig build verify` runs `proofs/range_alloc.zig` on both the native host
 target and `riscv64-freestanding`, proving overflow freedom, alignment
 minimality, split non-overlap, overlap symmetry, and 100% `ziguard.cover`
-reachability.
+reachability. Use `zig build verify-host -- --json` or
+`zig build verify-riscv -- --json` to forward CLI flags to a single target.
 
 ## Running the negative bug demo
 
-Run the root `ziguard` binary against `proofs/buggy_demo.zig` to inspect
-how ziguard reports a subtle half-open boundary bug (`<=` instead of `<`):
+From the repository root (`cd ../..`), run the root `ziguard` binary against
+`proofs/buggy_demo.zig` to inspect how ziguard reports a subtle half-open
+boundary bug (`<=` instead of `<`):
 
 ```bash
 ./zig-out/bin/ziguard verify \

@@ -96,13 +96,33 @@ fn forceKillAndReap(io: Io, child: *std.process.Child) void {
     child.kill(io);
 }
 
-pub fn createTempWorkspace(gpa: Allocator, io: Io) ![]u8 {
+pub fn resolveTmpRoot(raw: ?[]const u8) []const u8 {
+    const val = raw orelse return "/tmp";
+    if (val.len == 0) return "/tmp";
+    for (val) |ch| {
+        if (ch == 0) return "/tmp";
+    }
+    var end = val.len;
+    while (end > 1 and val[end - 1] == '/') {
+        end -= 1;
+    }
+    return val[0..end];
+}
+
+pub fn createTempWorkspace(
+    gpa: Allocator,
+    io: Io,
+    tmp_root_opt: ?[]const u8,
+) ![]u8 {
+    const tmp_root = resolveTmpRoot(tmp_root_opt);
     var attempt: usize = 0;
     while (attempt < MAX_TEMP_DIR_RETRIES) : (attempt += 1) {
         var rand_bytes: [RANDOM_SUFFIX_BYTES]u8 = undefined;
         io.random(&rand_bytes);
         const hex = std.fmt.bytesToHex(rand_bytes, .lower);
-        const dir_path = try gpa.print("/tmp/ziguard-run-{s}", .{hex});
+        const leaf = try gpa.print("ziguard-run-{s}", .{hex});
+        defer gpa.free(leaf);
+        const dir_path = try std.fs.path.join(gpa, &.{ tmp_root, leaf });
         errdefer gpa.free(dir_path);
 
         const status = Io.Dir.cwd().createDirPathStatus(
@@ -146,7 +166,7 @@ pub fn pickDiagSnippet(stderr: []const u8, stdout: []const u8) []const u8 {
     return trimmed[0..cap];
 }
 
-test "pickDiagSnippet prefers stderr and bounds length" {
+test "pickDiagSnippet and resolveTmpRoot handle edge cases" {
     try std.testing.expectEqualStrings(
         "err",
         pickDiagSnippet("  err \n", "out"),
@@ -155,6 +175,11 @@ test "pickDiagSnippet prefers stderr and bounds length" {
         "out",
         pickDiagSnippet("", "  out  "),
     );
+    try std.testing.expectEqualStrings("/tmp", resolveTmpRoot(null));
+    try std.testing.expectEqualStrings("/tmp", resolveTmpRoot(""));
+    try std.testing.expectEqualStrings("/tmp", resolveTmpRoot("bad\x00dir"));
+    try std.testing.expectEqualStrings("/var/tmp", resolveTmpRoot("/var/tmp/"));
+    try std.testing.expectEqualStrings("/", resolveTmpRoot("/"));
 }
 
 test {

@@ -265,7 +265,7 @@ fn collectZigFiles(
             if (out.items.len >= MAX_DISCOVERED_FILES) {
                 return error.TooManyFiles;
             }
-            const dup = try gpa.dupe(u8, input);
+            const dup = try gpa.dupe(u8, normalizeInputPath(input));
             errdefer gpa.free(dup);
             try out.append(gpa, dup);
         },
@@ -279,24 +279,33 @@ fn collectZigFiles(
                 MAX_WALK_ENTRIES_MULTIPLIER;
             var visited: usize = 0;
             while (try walker.next(io)) |entry| {
+                if (hasHiddenComponent(entry.path)) continue;
                 visited += 1;
                 if (visited > walk_limit) return error.TooManyFiles;
                 if (entry.kind != .file) continue;
-                if (hasHiddenComponent(entry.path)) continue;
                 if (!std.mem.endsWith(u8, entry.path, ".zig")) continue;
                 if (out.items.len >= MAX_DISCOVERED_FILES) {
                     return error.TooManyFiles;
                 }
-                const joined = try std.fs.path.join(
-                    gpa,
-                    &.{ input, entry.path },
-                );
+                const norm_input = normalizeInputPath(input);
+                const joined = if (std.mem.eql(u8, norm_input, "."))
+                    try gpa.dupe(u8, entry.path)
+                else
+                    try std.fs.path.join(gpa, &.{ norm_input, entry.path });
                 errdefer gpa.free(joined);
                 try out.append(gpa, joined);
             }
         },
         else => return error.InvalidZigPath,
     }
+}
+
+fn normalizeInputPath(path: []const u8) []const u8 {
+    var trimmed = path;
+    while (std.mem.startsWith(u8, trimmed, "./")) {
+        trimmed = trimmed[2..];
+    }
+    return if (trimmed.len == 0) "." else trimmed;
 }
 
 fn hasHiddenComponent(rel_path: []const u8) bool {
@@ -424,6 +433,11 @@ test "indexFileFunctions preserves container qualification and line spans" {
             funcs.items[2].qualified_name,
         );
         try std.testing.expectEqual(@as(usize, 10), funcs.items[2].decl_line);
+        try std.testing.expectEqualStrings(
+            "foo.zig",
+            normalizeInputPath("././foo.zig"),
+        );
+        try std.testing.expectEqualStrings(".", normalizeInputPath("./"));
     }
     try std.testing.expectEqual(@as(usize, 0), safe.deinit());
 }

@@ -56,7 +56,12 @@ fn runMain(init: std.process.Init) !u8 {
             return EXIT_OK;
         },
         .list => try runList(gpa, io, &parsed),
-        .verify => try runVerify(gpa, io, &parsed),
+        .verify => try runVerify(
+            gpa,
+            io,
+            &parsed,
+            init.environ_map.get("TMPDIR"),
+        ),
     };
 }
 
@@ -108,6 +113,7 @@ fn runVerify(
     gpa: std.mem.Allocator,
     io: Io,
     cfg: *const args_mod.ParsedArgs,
+    tmp_root: ?[]const u8,
 ) !u8 {
     var harnesses = discover.discoverHarnesses(
         gpa,
@@ -131,7 +137,13 @@ fn runVerify(
         return EXIT_FAIL;
     }
 
-    const run_res = pipeline.runVerification(gpa, io, cfg, harnesses.items);
+    const run_res = pipeline.runVerification(
+        gpa,
+        io,
+        cfg,
+        harnesses.items,
+        tmp_root,
+    );
     var report = run_res catch |err| {
         std.debug.print(
             "ziguard verification error: {s}\n",

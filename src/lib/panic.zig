@@ -319,3 +319,9 @@ test "panic namespace methods return noreturn" {
         @typeInfo(@TypeOf(inactiveUnionField)).@"fn".return_type.?,
     );
 }
+
+// Note: `std.testing.refAllDecls(@This())` is intentionally omitted here
+// because referencing all 28 panic functions forces the native `zig test`
+// linker to resolve `extern fn ziguard_panic_*()` symbols provided only by
+// `shim/cbmc.h`. Both tests above already verify every declaration via
+// comptime reflection.
