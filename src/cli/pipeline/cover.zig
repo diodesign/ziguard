@@ -31,6 +31,32 @@ pub fn appendFlagU32(
     argv.appendAssumeCapacity(val_str);
 }
 
+pub fn appendCbmcCommonArgs(
+    gpa: Allocator,
+    owned: *std.ArrayList([]u8),
+    argv: *std.ArrayList([]const u8),
+    layout: compile.target_mod.TargetLayout,
+    cfg: *const args_mod.ParsedArgs,
+    pass_flags: []const []const u8,
+    goto_path: []const u8,
+) !void {
+    try argv.appendSlice(gpa, &.{
+        "cbmc",
+        "--json-ui",
+        layout.data_model.widthFlag(),
+        layout.data_model.cbmcModelFlag(),
+        layout.endian.flag(),
+    });
+    try argv.appendSlice(gpa, pass_flags);
+    if (cfg.unwind) |u| {
+        try appendFlagU32(gpa, owned, argv, "--unwind", u);
+    }
+    if (cfg.object_bits) |bits| {
+        try appendFlagU32(gpa, owned, argv, "--object-bits", bits);
+    }
+    try argv.append(gpa, goto_path);
+}
+
 fn setStatusReason(
     gpa: Allocator,
     res: *pipeline.HarnessResult,
@@ -46,6 +72,7 @@ pub fn runCoverPass(
     gpa: Allocator,
     io: Io,
     cfg: *const args_mod.ParsedArgs,
+    child_env: *const std.process.Environ.Map,
     unit: *const compile.CompiledUnit,
     harness: discover.Harness,
     res: *pipeline.HarnessResult,
@@ -58,41 +85,47 @@ pub fn runCoverPass(
         owned.deinit(gpa);
     }
 
-    try argv.appendSlice(gpa, &.{
-        "cbmc",
-        "--json-ui",
-        unit.layout.data_model.widthFlag(),
-        unit.layout.data_model.cbmcModelFlag(),
-        unit.layout.endian.flag(),
+    const cover_flags = [_][]const u8{
         "--drop-unused-functions",
         "--cover",
         "cover",
         "--function",
         harness.name,
-    });
-    if (cfg.unwind) |u| {
-        try appendFlagU32(gpa, &owned, &argv, "--unwind", u);
-    }
-    if (cfg.object_bits) |bits| {
-        try appendFlagU32(gpa, &owned, &argv, "--object-bits", bits);
-    }
-    try argv.append(gpa, unit.goto_path);
+    };
+    try appendCbmcCommonArgs(
+        gpa,
+        &owned,
+        &argv,
+        unit.layout,
+        cfg,
+        &cover_flags,
+        unit.goto_path,
+    );
 
     const run_res = proc.runTool(
         gpa,
         io,
         argv.items,
         cfg.timeout_secs,
+        child_env,
     ) catch |err| {
         const status: pipeline.HarnessStatus = switch (err) {
             error.Timeout => .timeout,
             error.StreamTooLong => .output_limit,
             else => .tool_error,
         };
-        const msg = try gpa.print(
-            "CBMC --cover failed: {s}",
-            .{@errorName(err)},
-        );
+        const msg = switch (err) {
+            error.FileNotFound => try proc.formatToolSpawnError(
+                gpa,
+                "cbmc",
+                "install CBMC >= 6.8.0",
+                err,
+            ),
+            else => try gpa.print(
+                "CBMC --cover failed: {s}",
+                .{@errorName(err)},
+            ),
+        };
         setStatusReason(gpa, res, status, msg);
         return;
     };
@@ -101,7 +134,11 @@ pub fn runCoverPass(
 
     var cov = cbmc.parseCoverJson(gpa, run_res.stdout) catch |err| {
         if (err == error.OutOfMemory) return error.OutOfMemory;
-        const msg = try gpa.dupe(u8, "CBMC --cover emitted invalid JSON");
+        const detail = proc.pickDiagSnippet(run_res.stderr, run_res.stdout);
+        const msg = if (detail.len > 0)
+            try gpa.print("CBMC --cover emitted invalid JSON: {s}", .{detail})
+        else
+            try gpa.dupe(u8, "CBMC --cover emitted invalid JSON");
         setStatusReason(gpa, res, .tool_error, msg);
         return;
     };
@@ -201,7 +238,9 @@ test "appendFlagU32 has zero OOM leaks across allocation failure indices" {
             }
             var argv: std.ArrayList([]const u8) = .empty;
             defer argv.deinit(gpa);
-            appendFlagU32(gpa, &owned, &argv, "--unwind", 16) catch {};
+            appendFlagU32(gpa, &owned, &argv, "--unwind", 16) catch |err| {
+                try std.testing.expectEqual(error.OutOfMemory, err);
+            };
         }
         try std.testing.expectEqual(@as(usize, 0), safe.deinit());
     }

@@ -8,11 +8,12 @@ This directory contains three verification suites (see also
   `ziguard.assert`, `ziguard.cover`, and the C Bounded Model Checker (CBMC)
   end-to-end across 42 must-pass and must-fail harnesses.
 - **Command-Line Interface (CLI) and downstream `build.zig` integration tests**
-  (`cli.py`, `hardening.py`, `consumer.py`): exercises `ziguard list`,
-  `ziguard verify`, `--json`, source-location mapping (including relative
-  `@import` submodules), counterexample extraction, target layout guards,
-  bloat detection, `riscv64-freestanding`, and an external Zig `0.17.0`
-  consumer project wired via `ziguard.addVerifyStep`.
+  (`cli.py`, `hardening.py`, `release_checks.py`, `consumer.py`): exercises
+  `ziguard list`, `ziguard verify`, `--json`, source-location mapping
+  (including relative `@import` submodules), counterexample extraction, target
+  layout guards, bloat detection, `$TMPDIR` and UTF-8 JSON edge cases,
+  missing-tool diagnostics, `riscv64-freestanding`, and an external Zig
+  `0.17.0` consumer project wired via `ziguard.addVerifyStep`.
 - **Examples and standalone showcase integration tests**
   (`examples.py`): exercises every tour example under `examples/`
   (must-pass and must-fail) plus the standalone `examples/showcase/` project
@@ -33,8 +34,8 @@ zig build test --summary all
 ```
 
 All three suites store temporary `.c`, `.goto`, and `--cache-dir` artifacts in
-ephemeral directories under `/tmp` that are deleted automatically on exit,
-leaving the repository clean.
+ephemeral directories under `$TMPDIR` (defaulting to `/tmp`) that are deleted
+automatically on exit, leaving the repository clean.
 
 ## Anti-drift enforcement rules
 
@@ -43,7 +44,7 @@ leaving the repository clean.
 - **Zero compiler warnings**: every generated C file compiled with
   `goto-cc -Wall -Wextra -include shim/cbmc.h` emits zero warnings.
 - **Zero hosted panic bloat**: generated C never pulls in
-  `debug_defaultPanic`, `Io_Threaded`, or `Dwarf_` symbols on host or
+  `debug_defaultPanic`, `Io_Threaded`, or `debug_Dwarf_` symbols on host or
   `-target x86_64-freestanding`.
 - **Exact failure matching and counterexample traces**: every must-fail
   verification harness exits `10` (never a compile error, timeout, or
@@ -67,6 +68,6 @@ leaving the repository clean.
 | `tests/cover_reachability.zig` | Contradictory `assume`, `cover(false)`, unreachable branch, unreachable helper cover, zero-goal rejection, and multi-harness isolation. |
 | `tests/unwind_bounds.zig` | Bounded loop with `--unwind 4` (`must-fail` unwinding assertion) and `--unwind 10` (`must-pass` + cover). |
 | `tests/pointers_and_structs.zig` | Backing arrays with pointers/slices, regular/`packed`/`extern` structs, optionals, 1024-variant exhaustive enum, broken invariant, out-of-bounds (OOB) write, null C pointer dereference, `@ptrFromInt` cast-to-null, and dangling stack pointer access (`must-fail` and guarded `must-pass` pairs). |
-| `tests/cli.py`, `tests/hardening.py` | End-to-end CLI verification, `--json` schema, mapped `.zig:line:col` counterexamples (including relative imports), target layout guards, security hardening, and bloat diagnostics. |
+| `tests/cli.py`, `tests/hardening.py`, `tests/release_checks.py` | End-to-end CLI verification, `--json` schema, mapped `.zig:line:col` counterexamples (including relative imports), target layout guards, security hardening, `$TMPDIR`/UTF-8/missing-tool checks, and bloat diagnostics. |
 | `tests/consumer.py` | External Zig `0.17.0` consumer test verifying `ziguard.addVerifyStep` on `riscv64-freestanding`. |
 | `tests/examples.py` | End-to-end test exercising every tour example in `examples/` and the standalone `examples/showcase/` project. |

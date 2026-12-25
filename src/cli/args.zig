@@ -98,6 +98,7 @@ pub const ParsedArgs = struct {
 pub const ParseError = error{
     UnknownCommand,
     UnknownFlag,
+    InvalidFlagForCommand,
     MissingFlagValue,
     InvalidInteger,
     OutOfRange,
@@ -162,6 +163,13 @@ pub fn parse(gpa: Allocator, argv: []const []const u8) ParseError!ParsedArgs {
     return result;
 }
 
+fn isListFlag(flag: Flag) bool {
+    return switch (flag) {
+        .@"--filter", .@"--json", .@"--help", .@"-h" => true,
+        else => false,
+    };
+}
+
 fn applyFlag(
     gpa: Allocator,
     out: *ParsedArgs,
@@ -169,6 +177,9 @@ fn applyFlag(
     argv: []const []const u8,
     idx: *usize,
 ) ParseError!void {
+    if (out.action == .list and !isListFlag(flag)) {
+        return error.InvalidFlagForCommand;
+    }
     switch (flag) {
         .@"--help", .@"-h" => out.action = .help,
         .@"--cover" => out.cover = true,
@@ -299,6 +310,8 @@ pub fn errorMessage(err: ParseError) []const u8 {
         error.UnknownCommand => "unknown command " ++
             "(use: verify, list, version, help)",
         error.UnknownFlag => "unknown CLI flag (run 'ziguard help' for usage)",
+        error.InvalidFlagForCommand => "flag is only valid for 'verify' " ++
+            "('list' accepts --filter, --json, -h/--help)",
         error.MissingFlagValue => "missing required value for CLI flag",
         error.InvalidInteger => "expected a positive integer value",
         error.OutOfRange => "numeric flag value is outside allowed bounds",
@@ -434,6 +447,17 @@ test "parse rejects unsafe optimize modes, bad flags, and reserved deps" {
             error.MissingInput,
             parse(gpa, &.{ "ziguard", "verify" }),
         );
+        try std.testing.expectError(
+            error.InvalidFlagForCommand,
+            parse(gpa, &.{ "ziguard", "list", "--unwind", "4", "a.zig" }),
+        );
+        var list_ok = try parse(
+            gpa,
+            &.{ "ziguard", "list", "--filter", "x", "--json", "a.zig" },
+        );
+        defer list_ok.deinit(gpa);
+        try std.testing.expectEqual(Action.list, list_ok.action);
+        try std.testing.expect(list_ok.json);
     }
     try std.testing.expectEqual(@as(usize, 0), safe.deinit());
 }

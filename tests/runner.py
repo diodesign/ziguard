@@ -23,7 +23,7 @@ ERROR_SNIPPET_LIMIT = 1000
 FORBIDDEN_BLOAT_SYMBOLS = (
     "debug_defaultPanic",
     "Io_Threaded",
-    "Dwarf_",
+    "debug_Dwarf_",
 )
 DEFAULT_VERIFY_FLAGS = (
     "--pointer-check",
@@ -84,16 +84,13 @@ class SelfTestRunner:
         )
         if zig_proc.returncode != 0:
             msg = f"{zig_proc.stdout}{zig_proc.stderr}"
-            raise RuntimeError(
-                f"zig build-obj failed for {rel_zig} ({tag}):\n{msg}"
-            )
+            raise RuntimeError(f"zig failed for {rel_zig} ({tag}):\n{msg}")
 
         c_text = out_c.read_text(encoding="utf-8", errors="replace")
         for forbidden in FORBIDDEN_BLOAT_SYMBOLS:
             if forbidden in c_text:
                 raise RuntimeError(
-                    f"anti-bloat failure: C for {rel_zig} ({tag}) "
-                    f"contains '{forbidden}'"
+                    f"anti-bloat failure in {rel_zig} ({tag}): '{forbidden}'"
                 )
 
         goto_cmd = [
@@ -116,14 +113,11 @@ class SelfTestRunner:
         )
         if goto_proc.returncode != 0:
             msg = f"{goto_proc.stdout}{goto_proc.stderr}"
-            raise RuntimeError(
-                f"goto-cc failed for {rel_zig} ({tag}):\n{msg}"
-            )
+            raise RuntimeError(f"goto-cc failed for {rel_zig} ({tag}):\n{msg}")
         warnings = (goto_proc.stdout + goto_proc.stderr).strip()
         if warnings:
             raise RuntimeError(
-                f"goto-cc -Wall -Wextra emitted warnings for "
-                f"{rel_zig} ({tag}):\n{warnings}"
+                f"goto-cc warnings in {rel_zig} ({tag}):\n{warnings}"
             )
 
         self.compiled_cache[key] = out_goto

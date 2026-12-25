@@ -26,6 +26,7 @@ const Layout = struct {
     pub const cli_source_map_index = "src/cli/source_map/index.zig";
     pub const cli_source_map_imports = "src/cli/source_map/imports.zig";
     pub const cli_counterexample = "src/cli/counterexample.zig";
+    pub const cli_assert_msg = "src/cli/counterexample/assert_msg.zig";
     pub const cli_discover = "src/cli/discover.zig";
 
     pub const example_align_buggy = "examples/alignment/buggy.zig";
@@ -34,18 +35,15 @@ const Layout = struct {
     pub const example_bounds_buggy = "examples/safety/buggy.zig";
     pub const example_ring_buffer = "examples/loops/ring_buffer.zig";
     pub const example_vacuous_buggy = "examples/reachability/vacuous.zig";
-    pub const example_reachable =
-        "examples/reachability/branches.zig";
+    pub const example_reachable = "examples/reachability/branches.zig";
     pub const example_page_entry = "examples/structures/page_entry.zig";
 
     pub const showcase_zon = "examples/showcase/build.zig.zon";
     pub const showcase_build = "examples/showcase/build.zig";
     pub const showcase_range_alloc = "examples/showcase/src/range_alloc.zig";
     pub const showcase_main = "examples/showcase/src/main.zig";
-    pub const showcase_verify =
-        "examples/showcase/proofs/range_alloc.zig";
-    pub const showcase_buggy =
-        "examples/showcase/proofs/buggy_demo.zig";
+    pub const showcase_verify = "examples/showcase/proofs/range_alloc.zig";
+    pub const showcase_buggy = "examples/showcase/proofs/buggy_demo.zig";
 
     pub const proof_args = "proofs/args.zig";
     pub const proof_compile = "proofs/compile.zig";
@@ -63,6 +61,7 @@ const Layout = struct {
     pub const test_pointers_and_structs = "tests/pointers_and_structs.zig";
     pub const cli_integration_script = "tests/cli.py";
     pub const hardening_integration_script = "tests/hardening.py";
+    pub const release_integration_script = "tests/release_checks.py";
     pub const consumer_integration_script = "tests/consumer.py";
     pub const examples_integration_script = "tests/examples.py";
 };
@@ -269,6 +268,7 @@ fn wireVerifySteps(
         b.path(Layout.cli_source_map_index),
         b.path(Layout.cli_source_map_imports),
         b.path(Layout.cli_counterexample),
+        b.path(Layout.cli_assert_msg),
         b.path(Layout.cli_compile),
         b.path(Layout.cli_c_scan),
         b.path(Layout.cli_cover),
@@ -310,6 +310,7 @@ fn wireVerifySteps(
             .extra_inputs = &pipeline_inputs,
             .filter = slice.filter,
             .unwind = slice.unwind,
+            .timeout_secs = 120,
             .object_bits = 10,
             .passthru_args = false,
         }));
@@ -385,6 +386,7 @@ fn wireSelfTestSteps(
 
     const bash_exe = b.findProgramLazy(.{ .names = &.{"bash"} });
     const run_self_tests = std.Build.Step.Run.create(b, "run self-test");
+    run_self_tests.setEnvironmentVariable("PYTHONDONTWRITEBYTECODE", "1");
     run_self_tests.addFileArg(bash_exe);
     run_self_tests.addFileArg(b.path(Layout.self_test_script));
     run_self_tests.addFileInput(b.path(Layout.self_test_runner));
@@ -396,18 +398,17 @@ fn wireSelfTestSteps(
     run_self_tests.setCwd(b.path("."));
 
     const installed_cli: std.Build.LazyPath = .{
-        .relative = .{
-            .base = .install_bin,
-            .sub_path = cli_exe.out_filename,
-        },
+        .relative = .{ .base = .install_bin, .sub_path = cli_exe.out_filename },
     };
     const python_exe = b.findProgramLazy(.{ .names = &.{"python3"} });
 
     const run_cli_e2e = std.Build.Step.Run.create(b, "run cli-integration");
+    run_cli_e2e.setEnvironmentVariable("PYTHONDONTWRITEBYTECODE", "1");
     run_cli_e2e.step.dependOn(b.getInstallStep());
     run_cli_e2e.addFileArg(python_exe);
     run_cli_e2e.addFileArg(b.path(Layout.cli_integration_script));
     run_cli_e2e.addFileInput(b.path(Layout.hardening_integration_script));
+    run_cli_e2e.addFileInput(b.path(Layout.release_integration_script));
     run_cli_e2e.addFileInput(b.path(Layout.consumer_integration_script));
     run_cli_e2e.addFileInput(cli_exe.getEmittedBin());
     run_cli_e2e.addFileArg(installed_cli);
@@ -420,9 +421,8 @@ fn wireSelfTestSteps(
         b,
         "run examples-integration",
     );
+    run_examples_e2e.setEnvironmentVariable("PYTHONDONTWRITEBYTECODE", "1");
     run_examples_e2e.step.dependOn(b.getInstallStep());
-    // Serialize against cli_integration so /tmp/ziguard-run-* leak checks never
-    // race across parallel Python runners.
     run_examples_e2e.step.dependOn(&run_cli_e2e.step);
     run_examples_e2e.addFileArg(python_exe);
     run_examples_e2e.addFileArg(b.path(Layout.examples_integration_script));

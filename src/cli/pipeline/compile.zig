@@ -56,41 +56,72 @@ pub const CompiledUnit = struct {
 pub const CompileErrorKind = enum {
     compile_error,
     bloat_error,
+    tool_error,
+};
+
+pub const CompileErr = struct {
+    kind: CompileErrorKind,
+    message: []u8,
 };
 
 pub const CompileOutcome = union(enum) {
     ok: CompiledUnit,
-    err: struct { kind: CompileErrorKind, message: []u8 },
+    err: CompileErr,
+};
+
+pub const ResolvePathsOutcome = union(enum) {
+    ok: ResolvedPaths,
+    err: []u8,
 };
 
 pub fn resolveToolPaths(
     gpa: Allocator,
     io: Io,
     cfg: *const args_mod.ParsedArgs,
-) !ResolvedPaths {
+    child_env: ?*const std.process.Environ.Map,
+) !ResolvePathsOutcome {
     const zig_lib = if (cfg.zig_lib) |p|
         try gpa.dupe(u8, p)
-    else
-        try discoverZigLibDir(gpa, io);
+    else switch (try discoverZigLibDir(gpa, io, child_env)) {
+        .ok => |dir| dir,
+        .err => |msg| return .{ .err = msg },
+    };
     errdefer gpa.free(zig_lib);
 
     const shim_path = if (cfg.shim_path) |p|
         try gpa.dupe(u8, p)
     else
-        try findBundledAsset(gpa, io, "shim/cbmc.h");
+        findBundledAsset(gpa, io, "shim/cbmc.h") catch |err| {
+            if (err == error.OutOfMemory) return error.OutOfMemory;
+            gpa.free(zig_lib);
+            return .{ .err = try gpa.dupe(
+                u8,
+                "bundled shim 'shim/cbmc.h' not found near ziguard binary " ++
+                    "(reinstall or pass --shim <path>)",
+            ) };
+        };
     errdefer gpa.free(shim_path);
 
     const ziguard_lib = if (cfg.ziguard_lib) |p|
         try gpa.dupe(u8, p)
     else
-        try findBundledAsset(gpa, io, "src/lib.zig");
+        findBundledAsset(gpa, io, "src/lib.zig") catch |err| {
+            if (err == error.OutOfMemory) return error.OutOfMemory;
+            gpa.free(shim_path);
+            gpa.free(zig_lib);
+            return .{ .err = try gpa.dupe(
+                u8,
+                "bundled library 'src/lib.zig' not found near ziguard " ++
+                    "binary (reinstall or pass --ziguard-lib <path>)",
+            ) };
+        };
     errdefer gpa.free(ziguard_lib);
 
-    return .{
+    return .{ .ok = .{
         .zig_lib = zig_lib,
         .shim_path = shim_path,
         .ziguard_lib = ziguard_lib,
-    };
+    } };
 }
 
 pub fn compileFileUnit(
@@ -98,20 +129,13 @@ pub fn compileFileUnit(
     io: Io,
     cfg: *const args_mod.ParsedArgs,
     paths: *const ResolvedPaths,
+    resolved_target: *const target_mod.ResolvedTarget,
+    child_env: *const std.process.Environ.Map,
     tmp_dir: []const u8,
     cache_dir: []const u8,
     zig_file: []const u8,
     file_index: usize,
 ) !CompileOutcome {
-    const resolved_outcome = try target_mod.resolveTarget(gpa, io, cfg.target);
-    var resolved_target = switch (resolved_outcome) {
-        .ok => |rt| rt,
-        .err => |msg| return .{
-            .err = .{ .kind = .compile_error, .message = msg },
-        },
-    };
-    defer resolved_target.deinit(gpa);
-
     const safe_stem = try sanitizeStem(gpa, zig_file);
     defer gpa.free(safe_stem);
 
@@ -133,14 +157,15 @@ pub fn compileFileUnit(
         io,
         cfg,
         paths,
+        child_env,
         cache_dir,
         resolved_target.zig_triple,
         zig_file,
         c_path,
-    )) |m| {
+    )) |cerr| {
         gpa.free(c_path);
         gpa.free(goto_path);
-        return .{ .err = .{ .kind = .compile_error, .message = m } };
+        return .{ .err = cerr };
     }
 
     const c_text = Io.Dir.cwd().readFileAlloc(
@@ -175,14 +200,15 @@ pub fn compileFileUnit(
         gpa,
         io,
         paths,
+        child_env,
         resolved_target.layout,
         c_path,
         goto_path,
-    )) |msg| {
+    )) |cerr| {
         gpa.free(c_path);
         gpa.free(goto_path);
         gpa.free(c_text);
-        return .{ .err = .{ .kind = .compile_error, .message = msg } };
+        return .{ .err = cerr };
     }
 
     var src_index: source_map.SourceIndex = .{};
@@ -242,11 +268,12 @@ fn runZigBuildC(
     io: Io,
     cfg: *const args_mod.ParsedArgs,
     paths: *const ResolvedPaths,
+    child_env: *const std.process.Environ.Map,
     cache_dir: []const u8,
     zig_triple: []const u8,
     zig_file: []const u8,
     c_path: []const u8,
-) !?[]u8 {
+) !?CompileErr {
     var argv: std.ArrayList([]const u8) = .empty;
     defer argv.deinit(gpa);
     var owned: std.ArrayList([]u8) = .empty;
@@ -304,18 +331,25 @@ fn runZigBuildC(
         io,
         argv.items,
         COMPILE_TIMEOUT_SECS,
+        child_env,
     ) catch |err| {
-        return try gpa.print(
-            "failed to run zig build-obj: {s}",
-            .{@errorName(err)},
+        const msg = try proc.formatToolSpawnError(
+            gpa,
+            "zig",
+            "install Zig 0.17.0",
+            err,
         );
+        return .{ .kind = .tool_error, .message = msg };
     };
     defer gpa.free(run_res.stdout);
     defer gpa.free(run_res.stderr);
 
     if (!proc.termExitedZero(run_res.term)) {
         const detail = proc.pickDiagSnippet(run_res.stderr, run_res.stdout);
-        return try gpa.print("zig build-obj failed: {s}", .{detail});
+        return .{
+            .kind = .compile_error,
+            .message = try gpa.print("zig build-obj failed: {s}", .{detail}),
+        };
     }
     return null;
 }
@@ -324,10 +358,11 @@ fn runGotoCc(
     gpa: Allocator,
     io: Io,
     paths: *const ResolvedPaths,
+    child_env: *const std.process.Environ.Map,
     layout: target_mod.TargetLayout,
     c_path: []const u8,
     goto_path: []const u8,
-) !?[]u8 {
+) !?CompileErr {
     const inc_flag = try gpa.print("-I{s}", .{paths.zig_lib});
     defer gpa.free(inc_flag);
 
@@ -348,31 +383,71 @@ fn runGotoCc(
         goto_path,
     };
 
-    const run_res = proc.runTool(gpa, io, &argv, COMPILE_TIMEOUT_SECS) catch |e|
-        return try gpa.print("failed to run goto-cc: {s}", .{@errorName(e)});
+    const run_res = proc.runTool(
+        gpa,
+        io,
+        &argv,
+        COMPILE_TIMEOUT_SECS,
+        child_env,
+    ) catch |err| {
+        const msg = try proc.formatToolSpawnError(
+            gpa,
+            "goto-cc",
+            "install CBMC >= 6.8.0",
+            err,
+        );
+        return .{ .kind = .tool_error, .message = msg };
+    };
     defer gpa.free(run_res.stdout);
     defer gpa.free(run_res.stderr);
 
     if (!proc.termExitedZero(run_res.term)) {
         const detail = proc.pickDiagSnippet(run_res.stderr, run_res.stdout);
-        return try gpa.print("goto-cc failed: {s}", .{detail});
+        return .{
+            .kind = .compile_error,
+            .message = try gpa.print("goto-cc failed: {s}", .{detail}),
+        };
     }
     return null;
 }
 
-fn discoverZigLibDir(gpa: Allocator, io: Io) ![]u8 {
-    const res = try proc.runTool(
+const ZigLibOutcome = union(enum) {
+    ok: []u8,
+    err: []u8,
+};
+
+fn discoverZigLibDir(
+    gpa: Allocator,
+    io: Io,
+    child_env: ?*const std.process.Environ.Map,
+) !ZigLibOutcome {
+    const res = proc.runTool(
         gpa,
         io,
         &.{ "zig", "env" },
         TOOL_ENV_TIMEOUT_SECS,
-    );
+        child_env,
+    ) catch |err| {
+        return .{ .err = try proc.formatToolSpawnError(
+            gpa,
+            "zig",
+            "install Zig 0.17.0",
+            err,
+        ) };
+    };
     defer gpa.free(res.stdout);
     defer gpa.free(res.stderr);
-    if (!proc.termExitedZero(res.term)) return error.ZigEnvFailed;
-    const found = parseZigEnvLibDir(res.stdout) orelse
-        return error.ZigLibDirNotFound;
-    return try gpa.dupe(u8, found);
+    if (!proc.termExitedZero(res.term)) {
+        const detail = proc.pickDiagSnippet(res.stderr, res.stdout);
+        return .{ .err = try gpa.print("zig env failed: {s}", .{detail}) };
+    }
+    const found = parseZigEnvLibDir(res.stdout) orelse {
+        return .{ .err = try gpa.dupe(
+            u8,
+            "failed to locate .lib_dir from 'zig env' (pass --zig-lib <dir>)",
+        ) };
+    };
+    return .{ .ok = try gpa.dupe(u8, found) };
 }
 
 /// Resolves bundled assets strictly from the `ziguard` executable's install

@@ -22,6 +22,7 @@ from consumer import (
     test_installed_prefix_beats_parent_shadowing,
 )
 from hardening import test_security_and_hardening_regressions
+from release_checks import test_release_regressions
 
 
 def test_align_up_cli(ziguard: str, repo: Path) -> None:
@@ -253,6 +254,7 @@ def main() -> int:
             test_align_up_cli(ziguard, repo)
             test_drift_and_failure_modes(ziguard, repo)
             test_security_and_hardening_regressions(ziguard, repo)
+            test_release_regressions(ziguard, repo)
             test_installed_prefix_beats_parent_shadowing(ziguard)
             test_downstream_consumer_build_zig(repo)
         finally:

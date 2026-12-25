@@ -11,6 +11,7 @@ Install these tools in `PATH` on the host build machine:
 
 - Zig `0.17.0` (`zig`)
 - C Bounded Model Checker (CBMC) `6.8.0` or newer (`cbmc` and `goto-cc`)
+- Host C compiler (`gcc` or `clang`, used by `goto-cc`'s C preprocessor)
 - Python 3 and `bash` (only for running `zig build self-test`)
 
 Build the `ziguard` CLI binary and install its bundled assets
@@ -70,8 +71,8 @@ Import `@import("ziguard")` to access four verification primitives and the
   later in the function cannot hide behind an earlier `cover`.
 - `pub const panic = ziguard.panic;`: wires all 28 Zig `0.17.0` runtime safety
   panic hooks directly to CBMC assertions without pulling in hosted formatting
-  or DWARF unwinding bloat (see the known Zig `0.17.0 -ofmt=c` limitations
-  section below).
+  or Debugging With Attributed Record Formats (DWARF) unwinding bloat (see the
+  known Zig `0.17.0 -ofmt=c` limitations section below).
 
 Arrays with length greater than `64` populate elements via a runtime `for`
 loop inside `ziguard.any([N]E)` and require `--unwind >= len + 1` when CBMC's
@@ -85,12 +86,14 @@ Run `ziguard help` to print usage from the installed binary.
 
 ```bash
 ziguard verify [options] [--] <file-or-dir>...
-ziguard list [options] [--] <file-or-dir>...
+ziguard list [--filter <substr>] [--json] [--] <file-or-dir>...
 ziguard version   # aliases: --version, -V
 ziguard help      # aliases: --help, -h
 ```
 
 Use `--` to terminate flag parsing when an input filename starts with `-`.
+`ziguard list` accepts only `--filter`, `--json`, and `-h`/`--help`; passing
+`verify`-only flags to `list` exits with status `2`.
 
 Common invocations:
 
@@ -129,12 +132,14 @@ ziguard verify --dep math=src/math.zig --json proofs/math_proof.zig
 ### Exit codes
 
 - `0`: every discovered harness passed safety verification (and reachability
-  checks when `--cover` is active), or `list` / `version` / `help` succeeded.
+  checks when `--cover` is active), or `list` / `version` / `help` succeeded
+  (`ziguard list` exits `0` even when zero harnesses match).
 - `1`: at least one harness failed verification, failed coverage, hit a
   compile/bloat/target-layout/tool/timeout/output-limit error, or zero
-  `proof_*` harnesses were found.
-- `2`: invalid CLI command, unknown flag, missing input paths, invalid `--dep`
-  specification, out-of-range integer, or forbidden `--optimize` mode.
+  `proof_*` harnesses were found during `verify`.
+- `2`: invalid CLI command, unknown flag, `verify`-only flag passed to `list`,
+  missing input paths, invalid `--dep` specification, out-of-range integer, or
+  forbidden `--optimize` mode.
 
 ### JSON report format
 
@@ -153,18 +158,32 @@ Passing `--json` to `ziguard verify` emits an object with top-level `version`,
 Possible `status` values are `pass`, `fail`, `cover_fail`, `no_body_error`,
 `bloat_error`, `compile_error`, `timeout`, `output_limit`, and `tool_error`.
 
+When `--json` is set and CLI argument parsing, harness discovery (such as a
+Zig syntax error), or workspace setup fails before verification runs, ziguard
+still emits valid JSON on `stdout` containing `"version"` and `"error"` (plus
+zeroed counts and an empty `"results"` array for `verify`).
+
 ## Integrating with `build.zig`
 
-Add `ziguard` to your project's `build.zig.zon`, import `@import("ziguard")`
-in `build.zig`, and wire proofs into Continuous Integration (CI) with
-`ziguard.addVerifyStep` (returning `*std.Build.Step`) or `ziguard.addVerifyRun`
-(returning `*std.Build.Step.Run`):
+Fetch ziguard into your project's `build.zig.zon` from a release archive or
+git URL (or reference a local checkout with `.path = "../ziguard"`):
+
+```bash
+zig fetch --save <ziguard-release-tarball-or-git-url>
+```
+
+Then import `@import("ziguard")` in `build.zig` and wire proofs into
+Continuous Integration (CI) with `ziguard.addVerifyStep` (returning
+`*std.Build.Step`) or `ziguard.addVerifyRun` (returning `*std.Build.Step.Run`):
 
 ```zig
 const std = @import("std");
 const ziguard = @import("ziguard");
 
 pub fn build(b: *std.Build) void {
+    // Do not pass a cross-compiled `.target` here: the `ziguard` CLI binary
+    // must run on the host build machine. Pass cross targets in
+    // `VerifyOptions.target` below.
     const ziguard_dep = b.dependency("ziguard", .{});
     const verify = ziguard.addVerifyStep(b, ziguard_dep, .{
         .root_source_file = b.path("proofs/math_proof.zig"),
@@ -207,7 +226,7 @@ CBMC `6.8.0` with `--pointer-check` enabled, three upstream behaviors apply:
   safety checks for `@enumFromInt` (`invalidEnumValue`) and narrowing
   `@errorCast` (`unexpectedErrorCode`) in both `Debug` and `ReleaseSafe`.
   Validate integer-to-enum conversions explicitly (for example via
-  `std.meta.intToEnum` or an exhaustive `switch`) and match error sets
+  `std.enums.fromInt` or an exhaustive `switch`) and match error sets
   explicitly when verifying untrusted inputs.
 - **Cross-buffer `@memcpy`**: Zig `0.17.0 -ofmt=c` emits its `@memcpy` alias
   check using raw pointer relational comparisons (`>=`) across distinct

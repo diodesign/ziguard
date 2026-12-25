@@ -26,8 +26,8 @@ to `/tmp`) that is always removed on exit:
 4. **Hosted panic bloat scan** (`src/cli/pipeline/c_scan.zig`): lexes the
    emitted C (tracking string literals, char literals, `//`, and `/* ... */`
    comments) and fails loudly with `bloat_error` if hosted
-   `debug_defaultPanic`, `Io_Threaded`, or `Dwarf_` markers appear, reminding
-   the author to bind `pub const panic = ziguard.panic;`.
+   `debug_defaultPanic`, `Io_Threaded`, or `debug_Dwarf_` markers appear,
+   reminding the author to bind `pub const panic = ziguard.panic;`.
 5. **GOTO binary lowering** (`src/cli/pipeline/compile.zig`): invokes
    `goto-cc -Wall -Wextra` with explicit layout flags (`--64`/`--32`,
    `--little-endian`/`--big-endian`, `-DZIGUARD_EXPECT_*`), `-I<zig-lib-dir>`,
@@ -48,7 +48,8 @@ to `/tmp`) that is always removed on exit:
 ### Zig runtime safety hooks (`src/lib/panic.zig`)
 
 On hosted targets (such as `x86_64-linux`), `std.debug.defaultPanic` pulls in
-ELF/DWARF unwinding, `std.Io.Threaded`, formatting loops, and allocator
+Executable and Linkable Format (ELF) and Debugging With Attributed Record
+Formats (DWARF) unwinding, `std.Io.Threaded`, formatting loops, and allocator
 machinery on every Zig safety check, causing C bloat and CBMC timeouts.
 Setting `pub const panic = ziguard.panic;` wires all 28 Zig `0.17.0` runtime
 safety panic hooks (`call`, `sentinelMismatch`, `unwrapError`, `outOfBounds`,
@@ -61,8 +62,8 @@ safety panic hooks (`call`, `sentinelMismatch`, `unwrapError`, `outOfBounds`,
 `memcpyAlias`, `noreturnReturned`, and `loadUninstantiableType`) directly to
 loop-free `ziguard_panic_*` assertions with zero formatting overhead. Any
 check that Zig `0.17.0 -ofmt=c` emits routes straight to its corresponding
-CBMC assertion (see [TCB boundaries](#tcb-boundaries) for upstream Zig
-`-ofmt=c` omissions).
+CBMC assertion (see [Trusted Computing Base (TCB) boundaries](#tcb-boundaries)
+for upstream Zig `-ofmt=c` omissions).
 
 A compile-time reflection unit test in `src/lib/panic.zig` asserts exact
 1-to-1 parity with `std.debug.no_panic` and `std.debug.simple_panic`.
@@ -146,11 +147,11 @@ cross-endianness target fails loudly.
 | Path | Role |
 | --- | --- |
 | `src/lib.zig`, `src/lib/panic.zig` | Core primitives (`any`, `assume`, `assert`, `cover`) and 28-method Zig `0.17.0` panic namespace. |
-| `src/cli.zig`, `src/cli/` | Modular Command-Line Interface (CLI) driver (`args`, `discover`, `pipeline`, `pipeline/compile`, `pipeline/c_scan`, `pipeline/cover`, `pipeline/process`, `pipeline/target`, `pipeline/verdict`, `cbmc`, `cbmc/trace`, `source_map`, `source_map/index`, `source_map/imports`, `counterexample`, `report`). |
+| `src/cli.zig`, `src/cli/` | Modular Command-Line Interface (CLI) driver (`args`, `discover`, `pipeline`, `pipeline/compile`, `pipeline/c_scan`, `pipeline/cover`, `pipeline/process`, `pipeline/target`, `pipeline/verdict`, `cbmc`, `cbmc/trace`, `source_map`, `source_map/index`, `source_map/imports`, `counterexample`, `counterexample/assert_msg`, `report`). |
 | `shim/cbmc.h` | Minimal sound CBMC compatibility header injected via `goto-cc -include`. |
 | `examples/` | Guided tour covering alignment, runtime safety, bounded loops, reachability, rich Zig types, and the standalone `examples/showcase/` Zig `0.17.0` package. |
 | `proofs/` | Formal self-verification proofs verifying ziguard's own `src/cli/` argument parser, stem sanitizer, bloat detector, source mapper, target layout checker, and anti-drift verdict classifier. |
-| `tests/` | Declarative 42-case CBMC drift-prevention suite (`cases.json`, `runner.py`, `run.sh`), CLI/hardening/downstream integration tests (`cli.py`, `hardening.py`, `consumer.py`), and examples/showcase integration tests (`examples.py`). |
+| `tests/` | Declarative 42-case CBMC drift-prevention suite (`cases.json`, `runner.py`, `run.sh`), CLI/hardening/release/downstream integration tests (`cli.py`, `hardening.py`, `release_checks.py`, `consumer.py`), and examples/showcase integration tests (`examples.py`). |
 | `docs/` | Project documentation (`index.md`, `usage.md`, `examples.md`, `architecture.md`, `development.md`). |
 
 ## Formal self-verification and Trusted Computing Base (TCB)
@@ -181,7 +182,7 @@ via `--dep`:
   - Zig `0.17.0`'s C backend omits runtime safety checks for `@enumFromInt`
     (`invalidEnumValue`) and narrowing `@errorCast` (`unexpectedErrorCode`) in
     both `Debug` and `ReleaseSafe`, even though both panic hooks are wired in
-    `ziguard.panic`. Use explicit validation (`std.meta.intToEnum` / `switch`)
+    `ziguard.panic`. Use explicit validation (`std.enums.fromInt` / `switch`)
     when verifying untrusted tags or error sets.
   - Zig `0.17.0`'s C backend emits cross-object pointer `>=` comparisons for
     its `@memcpy` alias check, causing CBMC `--pointer-check` to reject valid

@@ -40,11 +40,26 @@ pub const FnDeclInfo = struct {
     }
 };
 
+pub const DiscoverDiag = struct {
+    failed_path: ?[]u8 = null,
+
+    pub fn deinit(self: *DiscoverDiag, gpa: Allocator) void {
+        if (self.failed_path) |p| gpa.free(p);
+        self.failed_path = null;
+    }
+
+    fn record(self: *DiscoverDiag, gpa: Allocator, path: []const u8) void {
+        if (self.failed_path) |old| gpa.free(old);
+        self.failed_path = gpa.dupe(u8, path) catch null;
+    }
+};
+
 pub fn discoverHarnesses(
     gpa: Allocator,
     io: Io,
     inputs: []const []const u8,
     filter: ?[]const u8,
+    diag: ?*DiscoverDiag,
 ) !std.ArrayList(Harness) {
     var files: std.ArrayList([]u8) = .empty;
     defer {
@@ -53,7 +68,10 @@ pub fn discoverHarnesses(
     }
 
     for (inputs) |input| {
-        try collectZigFiles(gpa, io, input, &files);
+        collectZigFiles(gpa, io, input, &files) catch |err| {
+            if (diag) |d| d.record(gpa, input);
+            return err;
+        };
     }
 
     std.mem.sort([]u8, files.items, {}, compareStrings);
@@ -66,15 +84,21 @@ pub fn discoverHarnesses(
     }
 
     for (files.items) |file_path| {
-        const src = try readSourceFileZ(gpa, io, file_path);
+        const src = readSourceFileZ(gpa, io, file_path) catch |err| {
+            if (diag) |d| d.record(gpa, file_path);
+            return err;
+        };
         defer gpa.free(src);
-        try extractHarnessesFromSource(
+        extractHarnessesFromSource(
             gpa,
             file_path,
             src,
             filter,
             &harnesses,
-        );
+        ) catch |err| {
+            if (diag) |d| d.record(gpa, file_path);
+            return err;
+        };
     }
 
     return harnesses;
@@ -265,15 +289,18 @@ fn collectZigFiles(
             if (out.items.len >= MAX_DISCOVERED_FILES) {
                 return error.TooManyFiles;
             }
-            const dup = try gpa.dupe(u8, normalizeInputPath(input));
-            errdefer gpa.free(dup);
-            try out.append(gpa, dup);
+            const norm = try normalizePathAlloc(gpa, input);
+            errdefer gpa.free(norm);
+            try out.append(gpa, norm);
         },
         .directory => {
             var dir = try Io.Dir.cwd().openDir(io, input, .{ .iterate = true });
             defer dir.close(io);
             var walker = try dir.walk(gpa);
             defer walker.deinit();
+
+            const norm_input = try normalizePathAlloc(gpa, input);
+            defer gpa.free(norm_input);
 
             const walk_limit = MAX_DISCOVERED_FILES *
                 MAX_WALK_ENTRIES_MULTIPLIER;
@@ -287,7 +314,6 @@ fn collectZigFiles(
                 if (out.items.len >= MAX_DISCOVERED_FILES) {
                     return error.TooManyFiles;
                 }
-                const norm_input = normalizeInputPath(input);
                 const joined = if (std.mem.eql(u8, norm_input, "."))
                     try gpa.dupe(u8, entry.path)
                 else
@@ -300,12 +326,22 @@ fn collectZigFiles(
     }
 }
 
-fn normalizeInputPath(path: []const u8) []const u8 {
-    var trimmed = path;
-    while (std.mem.startsWith(u8, trimmed, "./")) {
-        trimmed = trimmed[2..];
+fn normalizePathAlloc(gpa: Allocator, path: []const u8) ![]u8 {
+    const is_abs = path.len > 0 and path[0] == '/';
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(gpa);
+    if (is_abs) try out.append(gpa, '/');
+
+    var segs = std.mem.tokenizeScalar(u8, path, '/');
+    var first = true;
+    while (segs.next()) |seg| {
+        if (std.mem.eql(u8, seg, ".")) continue;
+        if (!first) try out.append(gpa, '/');
+        try out.appendSlice(gpa, seg);
+        first = false;
     }
-    return if (trimmed.len == 0) "." else trimmed;
+    if (out.items.len == 0) try out.append(gpa, '.');
+    return try out.toOwnedSlice(gpa);
 }
 
 fn hasHiddenComponent(rel_path: []const u8) bool {
@@ -433,11 +469,16 @@ test "indexFileFunctions preserves container qualification and line spans" {
             funcs.items[2].qualified_name,
         );
         try std.testing.expectEqual(@as(usize, 10), funcs.items[2].decl_line);
-        try std.testing.expectEqualStrings(
-            "foo.zig",
-            normalizeInputPath("././foo.zig"),
-        );
-        try std.testing.expectEqualStrings(".", normalizeInputPath("./"));
+
+        const p1 = try normalizePathAlloc(gpa, "././dir//./foo.zig");
+        defer gpa.free(p1);
+        try std.testing.expectEqualStrings("dir/foo.zig", p1);
+        const p2 = try normalizePathAlloc(gpa, "/tmp//a/./b.zig");
+        defer gpa.free(p2);
+        try std.testing.expectEqualStrings("/tmp/a/b.zig", p2);
+        const p3 = try normalizePathAlloc(gpa, "./");
+        defer gpa.free(p3);
+        try std.testing.expectEqualStrings(".", p3);
     }
     try std.testing.expectEqual(@as(usize, 0), safe.deinit());
 }

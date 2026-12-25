@@ -65,21 +65,51 @@ pub fn runVerification(
     io: Io,
     cfg: *const args_mod.ParsedArgs,
     harnesses: []const discover.Harness,
-    tmp_root: ?[]const u8,
+    base_env: *const std.process.Environ.Map,
 ) !RunReport {
     var report: RunReport = .{};
     errdefer report.deinit(gpa);
 
     if (harnesses.len == 0) return report;
 
-    var paths = try compile.resolveToolPaths(gpa, io, cfg);
-    defer paths.deinit(gpa);
+    const target_res = try target.resolveTarget(gpa, io, cfg.target);
+    var resolved_target = switch (target_res) {
+        .ok => |rt| rt,
+        .err => |msg| {
+            defer gpa.free(msg);
+            try failAllHarnesses(gpa, &report, harnesses, .compile_error, msg);
+            return report;
+        },
+    };
+    defer resolved_target.deinit(gpa);
 
-    const tmp_dir = try proc.createTempWorkspace(gpa, io, tmp_root);
+    const tmp_dir = try proc.createTempWorkspace(
+        gpa,
+        io,
+        base_env.get("TMPDIR"),
+    );
     defer {
         proc.cleanupTempWorkspace(io, tmp_dir);
         gpa.free(tmp_dir);
     }
+
+    var child_env = try proc.makeChildEnv(gpa, base_env, tmp_dir);
+    defer child_env.deinit();
+
+    var paths = switch (try compile.resolveToolPaths(
+        gpa,
+        io,
+        cfg,
+        &child_env,
+    )) {
+        .ok => |p| p,
+        .err => |msg| {
+            defer gpa.free(msg);
+            try failAllHarnesses(gpa, &report, harnesses, .tool_error, msg);
+            return report;
+        },
+    };
+    defer paths.deinit(gpa);
 
     const cache_dir = try std.fs.path.join(gpa, &.{ tmp_dir, "zig-cache" });
     defer gpa.free(cache_dir);
@@ -100,6 +130,8 @@ pub fn runVerification(
             io,
             cfg,
             &paths,
+            &resolved_target,
+            &child_env,
             tmp_dir,
             cache_dir,
             cur_file,
@@ -116,6 +148,7 @@ pub fn runVerification(
                         gpa,
                         io,
                         cfg,
+                        &child_env,
                         &unit,
                         h,
                     );
@@ -133,18 +166,15 @@ pub fn runVerification(
                 const status: HarnessStatus = switch (comp_err.kind) {
                     .compile_error => .compile_error,
                     .bloat_error => .bloat_error,
+                    .tool_error => .tool_error,
                 };
-                for (harnesses[i..group_end]) |h| {
-                    var res = try makeErrorResult(
-                        gpa,
-                        h,
-                        status,
-                        comp_err.message,
-                    );
-                    errdefer res.deinit(gpa);
-                    report.failed_count += 1;
-                    try report.results.append(gpa, res);
-                }
+                try failAllHarnesses(
+                    gpa,
+                    &report,
+                    harnesses[i..group_end],
+                    status,
+                    comp_err.message,
+                );
             },
         }
         i = group_end;
@@ -153,10 +183,26 @@ pub fn runVerification(
     return report;
 }
 
+fn failAllHarnesses(
+    gpa: Allocator,
+    report: *RunReport,
+    harnesses: []const discover.Harness,
+    status: HarnessStatus,
+    msg: []const u8,
+) !void {
+    for (harnesses) |h| {
+        var res = try makeErrorResult(gpa, h, status, msg);
+        errdefer res.deinit(gpa);
+        report.failed_count += 1;
+        try report.results.append(gpa, res);
+    }
+}
+
 fn verifySingleHarness(
     gpa: Allocator,
     io: Io,
     cfg: *const args_mod.ParsedArgs,
+    child_env: *const std.process.Environ.Map,
     unit: *const compile.CompiledUnit,
     harness: discover.Harness,
 ) !HarnessResult {
@@ -168,12 +214,7 @@ fn verifySingleHarness(
         owned.deinit(gpa);
     }
 
-    try argv.appendSlice(gpa, &.{
-        "cbmc",
-        "--json-ui",
-        unit.layout.data_model.widthFlag(),
-        unit.layout.data_model.cbmcModelFlag(),
-        unit.layout.endian.flag(),
+    const verify_flags = [_][]const u8{
         "--function",
         harness.name,
         "--bounds-check",
@@ -181,20 +222,23 @@ fn verifySingleHarness(
         "--signed-overflow-check",
         "--div-by-zero-check",
         "--unwinding-assertions",
-    });
-    if (cfg.unwind) |u| {
-        try cover.appendFlagU32(gpa, &owned, &argv, "--unwind", u);
-    }
-    if (cfg.object_bits) |bits| {
-        try cover.appendFlagU32(gpa, &owned, &argv, "--object-bits", bits);
-    }
-    try argv.append(gpa, unit.goto_path);
+    };
+    try cover.appendCbmcCommonArgs(
+        gpa,
+        &owned,
+        &argv,
+        unit.layout,
+        cfg,
+        &verify_flags,
+        unit.goto_path,
+    );
 
     const run_res = proc.runTool(
         gpa,
         io,
         argv.items,
         cfg.timeout_secs,
+        child_env,
     ) catch |err| {
         return switch (err) {
             error.Timeout => try makeErrorResult(
@@ -209,12 +253,16 @@ fn verifySingleHarness(
                 .output_limit,
                 "CBMC output exceeded capture safety limit",
             ),
-            else => try makeErrorResult(
-                gpa,
-                harness,
-                .tool_error,
-                @errorName(err),
-            ),
+            else => {
+                const msg = try proc.formatToolSpawnError(
+                    gpa,
+                    "cbmc",
+                    "install CBMC >= 6.8.0",
+                    err,
+                );
+                defer gpa.free(msg);
+                return try makeErrorResult(gpa, harness, .tool_error, msg);
+            },
         };
     };
     defer gpa.free(run_res.stdout);
@@ -265,7 +313,7 @@ fn verifySingleHarness(
     errdefer res.deinit(gpa);
 
     if (cfg.cover) {
-        try cover.runCoverPass(gpa, io, cfg, unit, harness, &res);
+        try cover.runCoverPass(gpa, io, cfg, child_env, unit, harness, &res);
     }
     return res;
 }

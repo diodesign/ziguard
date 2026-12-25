@@ -39,4 +39,6 @@ with [`README.md`](../README.md).
 | [`proofs/README.md`](../proofs/README.md) | Inventory of ziguard's formal self-verification proofs and Trusted Computing Base (TCB). |
 | [`tests/README.md`](../tests/README.md) | Drift-prevention, CLI, hardening, consumer, and examples integration test suites. |
 | [`LICENSE.md`](../LICENSE.md) | Full MIT License text. |
+| [`CONTRIBUTING.md`](../CONTRIBUTING.md) | Contributor checklist and pre-commit verification gates. |
 | [`CONTRIBUTORS.md`](../CONTRIBUTORS.md) | Copyright holders and stewardship details. |
+| [`SECURITY.md`](../SECURITY.md) | Private vulnerability and soundness disclosure policy. |

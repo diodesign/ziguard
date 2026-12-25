@@ -23,9 +23,11 @@ pub fn runTool(
     io: Io,
     argv: []const []const u8,
     timeout_secs: u32,
+    child_env: ?*const std.process.Environ.Map,
 ) !std.process.RunResult {
     var child = try std.process.spawn(io, .{
         .argv = argv,
+        .environ_map = child_env,
         .stdin = .ignore,
         .stdout = .pipe,
         .stderr = .pipe,
@@ -109,12 +111,42 @@ pub fn resolveTmpRoot(raw: ?[]const u8) []const u8 {
     return val[0..end];
 }
 
+pub fn makeChildEnv(
+    gpa: Allocator,
+    base_env: *const std.process.Environ.Map,
+    tmp_dir: []const u8,
+) !std.process.Environ.Map {
+    var env = try base_env.clone(gpa);
+    errdefer env.deinit();
+    try env.put("TMPDIR", tmp_dir);
+    return env;
+}
+
+pub fn formatToolSpawnError(
+    gpa: Allocator,
+    tool: []const u8,
+    hint: []const u8,
+    err: anyerror,
+) ![]u8 {
+    if (err == error.FileNotFound) {
+        return try gpa.print(
+            "required tool '{s}' not found in PATH ({s})",
+            .{ tool, hint },
+        );
+    }
+    return try gpa.print("failed to run {s}: {s}", .{ tool, @errorName(err) });
+}
+
 pub fn createTempWorkspace(
     gpa: Allocator,
     io: Io,
     tmp_root_opt: ?[]const u8,
 ) ![]u8 {
     const tmp_root = resolveTmpRoot(tmp_root_opt);
+    var parent = Io.Dir.cwd().openDir(io, tmp_root, .{}) catch
+        return error.TempDirCreationFailed;
+    defer parent.close(io);
+
     var attempt: usize = 0;
     while (attempt < MAX_TEMP_DIR_RETRIES) : (attempt += 1) {
         var rand_bytes: [RANDOM_SUFFIX_BYTES]u8 = undefined;
@@ -123,18 +155,13 @@ pub fn createTempWorkspace(
         const leaf = try gpa.print("ziguard-run-{s}", .{hex});
         defer gpa.free(leaf);
         const dir_path = try std.fs.path.join(gpa, &.{ tmp_root, leaf });
-        errdefer gpa.free(dir_path);
 
-        const status = Io.Dir.cwd().createDirPathStatus(
-            io,
-            dir_path,
-            TEMP_DIR_MODE,
-        ) catch {
+        parent.createDir(io, leaf, TEMP_DIR_MODE) catch |err| {
             gpa.free(dir_path);
-            continue;
+            if (err == error.PathAlreadyExists) continue;
+            return error.TempDirCreationFailed;
         };
-        if (status == .created) return dir_path;
-        gpa.free(dir_path);
+        return dir_path;
     }
     return error.TempDirCreationFailed;
 }
@@ -159,27 +186,141 @@ pub fn termExitCode(term: std.process.Child.Term) ?u8 {
     };
 }
 
+/// Truncates `slice` to at most `max_bytes` without splitting a multi-byte
+/// UTF-8 codepoint boundary.
+pub fn truncateUtf8(slice: []const u8, max_bytes: usize) []const u8 {
+    if (slice.len <= max_bytes) return slice;
+    var end: usize = max_bytes;
+    if (end > 0 and (slice[end] & 0xc0) == 0x80) {
+        var backed: usize = 0;
+        while (end > 0 and backed < 3 and
+            (slice[end - 1] & 0xc0) == 0x80)
+        {
+            end -= 1;
+            backed += 1;
+        }
+        if (end > 0 and (slice[end - 1] & 0xc0) == 0xc0) {
+            end -= 1;
+        }
+    }
+    return slice[0..end];
+}
+
+pub fn sanitizeUtf8Alloc(gpa: Allocator, bytes: []const u8) ![]u8 {
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(gpa);
+    try out.ensureTotalCapacity(gpa, bytes.len);
+
+    var i: usize = 0;
+    while (i < bytes.len) {
+        const seq_len = std.unicode.utf8ByteSequenceLength(bytes[i]) catch {
+            try out.append(gpa, '?');
+            i += 1;
+            continue;
+        };
+        if (i + seq_len <= bytes.len) {
+            if (std.unicode.utf8Decode(bytes[i .. i + seq_len])) |_| {
+                try out.appendSlice(gpa, bytes[i .. i + seq_len]);
+                i += seq_len;
+                continue;
+            } else |_| {}
+        }
+        try out.append(gpa, '?');
+        i += 1;
+    }
+    return try out.toOwnedSlice(gpa);
+}
+
+pub fn sanitizeUtf8(
+    gpa: Allocator,
+    owned: *std.ArrayList([]u8),
+    bytes: []const u8,
+) ![]const u8 {
+    if (std.unicode.utf8ValidateSlice(bytes)) return bytes;
+    const clean = try sanitizeUtf8Alloc(gpa, bytes);
+    errdefer gpa.free(clean);
+    try owned.append(gpa, clean);
+    return clean;
+}
+
 pub fn pickDiagSnippet(stderr: []const u8, stdout: []const u8) []const u8 {
     const raw = if (stderr.len > 0) stderr else stdout;
     const trimmed = std.mem.trim(u8, raw, " \t\r\n");
-    const cap: usize = @min(trimmed.len, MAX_DIAG_SNIPPET_BYTES);
-    return trimmed[0..cap];
+    return truncateUtf8(trimmed, MAX_DIAG_SNIPPET_BYTES);
 }
 
-test "pickDiagSnippet and resolveTmpRoot handle edge cases" {
-    try std.testing.expectEqualStrings(
-        "err",
-        pickDiagSnippet("  err \n", "out"),
-    );
-    try std.testing.expectEqualStrings(
-        "out",
-        pickDiagSnippet("", "  out  "),
-    );
-    try std.testing.expectEqualStrings("/tmp", resolveTmpRoot(null));
-    try std.testing.expectEqualStrings("/tmp", resolveTmpRoot(""));
-    try std.testing.expectEqualStrings("/tmp", resolveTmpRoot("bad\x00dir"));
-    try std.testing.expectEqualStrings("/var/tmp", resolveTmpRoot("/var/tmp/"));
-    try std.testing.expectEqualStrings("/", resolveTmpRoot("/"));
+test "pickDiagSnippet, UTF-8 helpers, and temp workspace safety" {
+    var safe = std.heap.SafeAllocator.init(std.heap.page_allocator, .{});
+    {
+        const gpa = safe.allocator();
+        const io = std.testing.io;
+
+        try std.testing.expectEqualStrings(
+            "err",
+            pickDiagSnippet("  err \n", "out"),
+        );
+        try std.testing.expectEqualStrings(
+            "out",
+            pickDiagSnippet("", "  out  "),
+        );
+        try std.testing.expectEqualStrings("/tmp", resolveTmpRoot(null));
+        try std.testing.expectEqualStrings("/tmp", resolveTmpRoot(""));
+        try std.testing.expectEqualStrings(
+            "/tmp",
+            resolveTmpRoot("bad\x00dir"),
+        );
+        try std.testing.expectEqualStrings(
+            "/var/tmp",
+            resolveTmpRoot("/var/tmp/"),
+        );
+        try std.testing.expectEqualStrings("/", resolveTmpRoot("/"));
+
+        try std.testing.expectEqualStrings("a", truncateUtf8("a\xc3\xa9", 2));
+        try std.testing.expectEqualStrings(
+            "a\xc3\xa9",
+            truncateUtf8("a\xc3\xa9b", 3),
+        );
+        try std.testing.expectEqualStrings(
+            "a",
+            truncateUtf8("a\xf0\x9f\x98\x80", 4),
+        );
+        try std.testing.expectEqualStrings(
+            "",
+            truncateUtf8("\xf0\x9f\x98\x80", 2),
+        );
+
+        const clean = try sanitizeUtf8Alloc(gpa, "caf\xc3\xa9\xff!\xc3");
+        defer gpa.free(clean);
+        try std.testing.expectEqualStrings("caf\xc3\xa9?!?", clean);
+        try std.testing.expect(std.unicode.utf8ValidateSlice(clean));
+
+        const missing_msg = try formatToolSpawnError(
+            gpa,
+            "cbmc",
+            "install CBMC >= 6.8.0",
+            error.FileNotFound,
+        );
+        defer gpa.free(missing_msg);
+        try std.testing.expectEqualStrings(
+            "required tool 'cbmc' not found in PATH (install CBMC >= 6.8.0)",
+            missing_msg,
+        );
+
+        const missing_root = "/tmp/ziguard-nonexistent-parent-9f31a2/sub";
+        try std.testing.expectError(
+            error.TempDirCreationFailed,
+            createTempWorkspace(gpa, io, missing_root),
+        );
+        try std.testing.expectError(
+            error.FileNotFound,
+            Io.Dir.cwd().statFile(
+                io,
+                "/tmp/ziguard-nonexistent-parent-9f31a2",
+                .{},
+            ),
+        );
+    }
+    try std.testing.expectEqual(@as(usize, 0), safe.deinit());
 }
 
 test {

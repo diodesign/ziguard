@@ -14,7 +14,9 @@
         "proofs",
         "tests",
         "LICENSE.md",
+        "CONTRIBUTING.md",
         "CONTRIBUTORS.md",
+        "SECURITY.md",
         "README.md",
     },
 }

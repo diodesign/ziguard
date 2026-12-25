@@ -1,0 +1,83 @@
+name: CI
+
+on:
+  push:
+    branches: [main, devel]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Zig 0.17.0
+        uses: mlugg/setup-zig@v2
+
+      - name: Install CBMC 6.8.0
+        run: |
+          CBMC_DEB=ubuntu-24.04-cbmc-6.8.0-Linux.deb
+          curl -fsSL -o "/tmp/${CBMC_DEB}" \
+            "https://github.com/diffblue/cbmc/releases/download/cbmc-6.8.0/${CBMC_DEB}"
+          sudo apt-get update
+          sudo apt-get install -y "/tmp/${CBMC_DEB}"
+          rm -f "/tmp/${CBMC_DEB}"
+          zig version
+          cbmc --version
+          goto-cc --version
+
+      - name: Gate 1 - Format and source hygiene checks
+        run: |
+          zig fmt --check build.zig build.zig.zon src examples proofs tests
+          python3 - <<'PY'
+          import pathlib, re, sys
+
+          root = pathlib.Path(".")
+          exts = {".zig", ".h", ".sh", ".py", ".md", ".yml"}
+          code_exts = {".zig", ".h", ".sh", ".py"}
+          bidi = set(range(0x200B, 0x2010)) | set(range(0x202A, 0x202F))
+          bidi |= set(range(0x2066, 0x206A)) | {0xFEFF}
+          upper_hex = re.compile(r"0x[0-9a-fA-F]*[A-F][0-9a-fA-F]*")
+          errs = []
+
+          for p in sorted(root.rglob("*")):
+              if not p.is_file() or p.suffix not in exts:
+                  continue
+              if any(x in p.parts for x in (".git", ".zig-cache", "zig-out")):
+                  continue
+              lines = p.read_text(encoding="utf-8").splitlines()
+              if p.suffix in code_exts and len(lines) > 500:
+                  errs.append(f"{p}: {len(lines)} lines (>500)")
+              for idx, line in enumerate(lines, 1):
+                  if any(ord(ch) in bidi for ch in line):
+                      errs.append(f"{p}:{idx}: bidi unicode character")
+                  if p.suffix == ".zig" and upper_hex.search(line):
+                      errs.append(f"{p}:{idx}: uppercase hex literal")
+                  if len(line) > 80:
+                      if p.suffix == ".md" and (
+                          line.lstrip().startswith("|")
+                          or "http://" in line
+                          or "https://" in line
+                      ):
+                          continue
+                      if p.suffix == ".yml" and "https://" in line:
+                          continue
+                      errs.append(f"{p}:{idx}: {len(line)} cols (>80)")
+
+          if errs:
+              print("\n".join(errs), file=sys.stderr)
+              sys.exit(1)
+          print("Gate 1 hygiene checks: ALL PASSED")
+          PY
+
+      - name: Gate 2 - Build and run unit tests
+        run: zig build && zig build test --summary all
+
+      - name: Gate 3 - Run drift-prevention, CLI, and examples self-tests
+        run: zig build self-test
+
+      - name: Gate 4 - Run tour examples and self-verification proofs
+        run: zig build verify

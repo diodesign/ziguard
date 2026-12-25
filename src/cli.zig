@@ -39,7 +39,13 @@ fn runMain(init: std.process.Init) !u8 {
     }
 
     var parsed = args_mod.parse(gpa, argv.items) catch |err| {
-        std.debug.print("ziguard: {s}\n", .{args_mod.errorMessage(err)});
+        try emitCliError(
+            gpa,
+            io,
+            hasJsonFlag(argv.items),
+            isVerifyCommand(argv.items),
+            args_mod.errorMessage(err),
+        );
         return EXIT_USAGE;
     };
     defer parsed.deinit(gpa);
@@ -56,13 +62,69 @@ fn runMain(init: std.process.Init) !u8 {
             return EXIT_OK;
         },
         .list => try runList(gpa, io, &parsed),
-        .verify => try runVerify(
-            gpa,
-            io,
-            &parsed,
-            init.environ_map.get("TMPDIR"),
-        ),
+        .verify => try runVerify(gpa, io, &parsed, init.environ_map),
     };
+}
+
+fn hasJsonFlag(argv: []const []const u8) bool {
+    if (argv.len <= 1) return false;
+    for (argv[1..]) |arg| {
+        if (std.mem.eql(u8, arg, "--")) break;
+        if (std.mem.eql(u8, arg, "--json")) return true;
+    }
+    return false;
+}
+
+fn isVerifyCommand(argv: []const []const u8) bool {
+    return argv.len > 1 and std.mem.eql(u8, argv[1], "verify");
+}
+
+fn emitCliError(
+    gpa: std.mem.Allocator,
+    io: Io,
+    json_mode: bool,
+    is_verify: bool,
+    msg: []const u8,
+) !void {
+    if (json_mode) {
+        const payload = try report_mod.renderErrorJson(gpa, is_verify, msg);
+        defer gpa.free(payload);
+        try writeStdout(io, payload);
+        return;
+    }
+    std.debug.print("ziguard: {s}\n", .{msg});
+}
+
+fn formatDiscoverError(
+    gpa: std.mem.Allocator,
+    err: anyerror,
+    failed_path: ?[]const u8,
+) ![]u8 {
+    if (failed_path) |path| {
+        return switch (err) {
+            error.SyntaxError => try gpa.print(
+                "Zig syntax error in '{s}'",
+                .{path},
+            ),
+            error.FileNotFound => try gpa.print(
+                "input path not found: '{s}'",
+                .{path},
+            ),
+            error.InvalidZigPath => try gpa.print(
+                "not a .zig file or directory: '{s}'",
+                .{path},
+            ),
+            error.SourceTooLarge => try gpa.print(
+                "source file exceeds size limit: '{s}'",
+                .{path},
+            ),
+            else => try gpa.print(
+                "discovery failed for '{s}': {s}",
+                .{ path, @errorName(err) },
+            ),
+        };
+    }
+    return try gpa.print("discovery failed: {s}", .{@errorName(err)});
 }
 
 fn runList(
@@ -70,13 +132,19 @@ fn runList(
     io: Io,
     cfg: *const args_mod.ParsedArgs,
 ) !u8 {
+    var diag: discover.DiscoverDiag = .{};
+    defer diag.deinit(gpa);
     var harnesses = discover.discoverHarnesses(
         gpa,
         io,
         cfg.inputs.items,
         cfg.filter,
+        &diag,
     ) catch |err| {
-        std.debug.print("ziguard list failed: {s}\n", .{@errorName(err)});
+        if (err == error.OutOfMemory) return error.OutOfMemory;
+        const msg = try formatDiscoverError(gpa, err, diag.failed_path);
+        defer gpa.free(msg);
+        try emitCliError(gpa, io, cfg.json, false, msg);
         return EXIT_FAIL;
     };
     defer {
@@ -113,15 +181,21 @@ fn runVerify(
     gpa: std.mem.Allocator,
     io: Io,
     cfg: *const args_mod.ParsedArgs,
-    tmp_root: ?[]const u8,
+    base_env: *const std.process.Environ.Map,
 ) !u8 {
+    var diag: discover.DiscoverDiag = .{};
+    defer diag.deinit(gpa);
     var harnesses = discover.discoverHarnesses(
         gpa,
         io,
         cfg.inputs.items,
         cfg.filter,
+        &diag,
     ) catch |err| {
-        std.debug.print("ziguard discovery failed: {s}\n", .{@errorName(err)});
+        if (err == error.OutOfMemory) return error.OutOfMemory;
+        const msg = try formatDiscoverError(gpa, err, diag.failed_path);
+        defer gpa.free(msg);
+        try emitCliError(gpa, io, cfg.json, true, msg);
         return EXIT_FAIL;
     };
     defer {
@@ -130,9 +204,12 @@ fn runVerify(
     }
 
     if (harnesses.items.len == 0) {
-        std.debug.print(
-            "ziguard: no `pub export fn proof_*()` harnesses found\n",
-            .{},
+        try emitCliError(
+            gpa,
+            io,
+            cfg.json,
+            true,
+            "no `pub export fn proof_*()` harnesses found",
         );
         return EXIT_FAIL;
     }
@@ -142,13 +219,20 @@ fn runVerify(
         io,
         cfg,
         harnesses.items,
-        tmp_root,
+        base_env,
     );
     var report = run_res catch |err| {
-        std.debug.print(
-            "ziguard verification error: {s}\n",
-            .{@errorName(err)},
-        );
+        if (err == error.OutOfMemory) return error.OutOfMemory;
+        const msg = if (err == error.TempDirCreationFailed)
+            try gpa.dupe(
+                u8,
+                "failed to create temp workspace under TMPDIR " ++
+                    "(ensure the directory exists and is writable)",
+            )
+        else
+            try gpa.print("verification error: {s}", .{@errorName(err)});
+        defer gpa.free(msg);
+        try emitCliError(gpa, io, cfg.json, true, msg);
         return EXIT_FAIL;
     };
     defer report.deinit(gpa);
@@ -176,12 +260,25 @@ fn renderHarnessListJson(
     gpa: std.mem.Allocator,
     harnesses: []const discover.Harness,
 ) ![]u8 {
+    var owned_utf8: std.ArrayList([]u8) = .empty;
+    defer {
+        for (owned_utf8.items) |s| gpa.free(s);
+        owned_utf8.deinit(gpa);
+    }
     var entries = try gpa.alloc(JsonListEntry, harnesses.len);
     defer gpa.free(entries);
     for (harnesses, 0..) |h, idx| {
         entries[idx] = .{
-            .file = h.file_path,
-            .function = h.name,
+            .file = try pipeline.process.sanitizeUtf8(
+                gpa,
+                &owned_utf8,
+                h.file_path,
+            ),
+            .function = try pipeline.process.sanitizeUtf8(
+                gpa,
+                &owned_utf8,
+                h.name,
+            ),
             .line = h.decl_line,
         };
     }
@@ -209,8 +306,8 @@ fn usageText() []const u8 {
         \\ziguard - Bounded Model Checker for Zig via CBMC
         \\
         \\Usage:
-        \\  ziguard verify [options] <file-or-dir>...
-        \\  ziguard list [options] <file-or-dir>...
+        \\  ziguard verify [options] [--] <file-or-dir>...
+        \\  ziguard list [--filter <substr>] [--json] [--] <file-or-dir>...
         \\  ziguard version
         \\  ziguard help
         \\

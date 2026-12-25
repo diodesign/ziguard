@@ -124,6 +124,10 @@ pub export fn proof_detect_bloat_known_markers() void {
         "parseZigEnvLibDir does not cross newlines into other fields",
     );
     ziguard.assert(
+        compile.parseZigEnvLibDir(".lib_dir = null, .other = \"/x\"") == null,
+        "parseZigEnvLibDir requires quote immediately after '='",
+    );
+    ziguard.assert(
         compile.detectBloatSymbol("debug_defaultPanic__") != null,
         "defaultPanic bloat marker detected",
     );
@@ -136,8 +140,8 @@ pub export fn proof_detect_bloat_known_markers() void {
         "Io_Threaded bloat marker detected",
     );
     ziguard.assert(
-        compile.detectBloatSymbol("struct Dwarf_1") != null,
-        "Dwarf bloat marker detected",
+        compile.detectBloatSymbol("struct Dwarf_1") == null,
+        "file-as-struct Dwarf.zig does not trigger bloat false positive",
     );
     ziguard.assert(
         compile.detectBloatSymbol("struct Dwarf_Header_1") == null,
@@ -153,12 +157,11 @@ pub export fn proof_detect_bloat_known_markers() void {
         "debug_Dwarf_ bloat marker detected",
     );
     ziguard.assert(
-        compile.detectBloatSymbol("\"struct Dwarf_1\"") == null,
+        compile.detectBloatSymbol("\"debug_Dwarf_1\"") == null,
         "quoted string literals do not trigger bloat false positives",
     );
     ziguard.assert(
-        compile.detectBloatSymbol("char q = '\\\"'; struct Dwarf_1 {};") !=
-            null,
+        compile.detectBloatSymbol("char q = '\\\"'; debug_Dwarf_1();") != null,
         "escaped quote char literal does not hide bloat",
     );
     ziguard.assert(
@@ -174,8 +177,7 @@ pub export fn proof_detect_bloat_known_markers() void {
         "quote inside line comment does not hide bloat",
     );
     ziguard.assert(
-        compile.detectBloatSymbol("char q = '\\''; struct Dwarf_1 {};") !=
-            null,
+        compile.detectBloatSymbol("char q = '\\''; debug_Dwarf_1();") != null,
         "escaped single-quote char literal tracks escape state",
     );
     ziguard.assert(
@@ -185,11 +187,11 @@ pub export fn proof_detect_bloat_known_markers() void {
         "line comment prevents /* from entering block comment",
     );
     ziguard.assert(
-        compile.detectBloatSymbol("\"hello \\\" struct Dwarf_\"") == null,
+        compile.detectBloatSymbol("\"hello \\\" debug_Dwarf_1\"") == null,
         "escaped quote inside string does not close string prematurely",
     );
     ziguard.assert(
-        compile.detectBloatSymbol("\"a\\\"\"; struct Dwarf_1 {};") != null,
+        compile.detectBloatSymbol("\"a\\\"\"; debug_Dwarf_1();") != null,
         "string closes cleanly after escaped quote so trailing bloat fires",
     );
     ziguard.cover(true);

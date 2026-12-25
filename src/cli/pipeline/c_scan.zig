@@ -15,12 +15,11 @@ const COMMENT_BLOAT_MARKER = "/* debug.defaultPanic";
 
 // Zig C-backend declarations emitted only when hosted `defaultPanic` /
 // `Io.Threaded` / DWARF unwinding is pulled in instead of `ziguard.panic`.
-const NON_COMMENT_BLOAT_MARKERS = [_][]const u8{
+const D_BLOAT_MARKERS = [_][]const u8{
     "debug_defaultPanic__",
-    "struct Io_Threaded_",
     "debug_Dwarf_",
 };
-const DIGIT_SUFFIXED_DWARF_MARKER = "struct Dwarf_";
+const S_BLOAT_MARKER = "struct Io_Threaded_";
 
 const LexState = enum {
     normal,
@@ -37,11 +36,15 @@ pub fn parseZigEnvLibDir(env_text: []const u8) ?[]const u8 {
         env_text.len;
     const line = env_text[start..line_end];
     const eq = std.mem.indexOfScalar(u8, line, '=') orelse return null;
-    const q1 = std.mem.indexOfScalarPos(u8, line, eq, '"') orelse return null;
-    const q2 = std.mem.indexOfScalarPos(u8, line, q1 + 1, '"') orelse
+    var pos = eq + 1;
+    while (pos < line.len and (line[pos] == ' ' or line[pos] == '\t')) {
+        pos += 1;
+    }
+    if (pos >= line.len or line[pos] != '"') return null;
+    const q2 = std.mem.indexOfScalarPos(u8, line, pos + 1, '"') orelse
         return null;
-    if (q2 <= q1 + 1) return null;
-    return line[q1 + 1 .. q2];
+    if (q2 <= pos + 1) return null;
+    return line[pos + 1 .. q2];
 }
 
 fn pathBasename(path: []const u8) []const u8 {
@@ -84,8 +87,9 @@ pub fn sanitizeStem(gpa: Allocator, path: []const u8) ![]u8 {
 
 fn startsWithComptime(haystack: []const u8, comptime needle: []const u8) bool {
     if (haystack.len < needle.len) return false;
+    const prefix: *const [needle.len]u8 = haystack[0..needle.len];
     inline for (needle, 0..) |b, idx| {
-        if (haystack[idx] != b) return false;
+        if (prefix[idx] != b) return false;
     }
     return true;
 }
@@ -173,21 +177,15 @@ pub fn detectBloatSymbol(c_text: []const u8) ?[]const u8 {
                         continue;
                     }
                 }
-                if ((ch == 'd' or ch == 's') and
-                    (i == 0 or !isCIdentChar(c_text[i - 1])))
-                {
-                    inline for (NON_COMMENT_BLOAT_MARKERS) |sym| {
+                if (ch == 'd' and (i == 0 or !isCIdentChar(c_text[i - 1]))) {
+                    inline for (D_BLOAT_MARKERS) |sym| {
                         if (startsWithComptime(c_text[i..], sym)) return sym;
                     }
-                    if (startsWithComptime(
-                        c_text[i..],
-                        DIGIT_SUFFIXED_DWARF_MARKER,
-                    ) and i + DIGIT_SUFFIXED_DWARF_MARKER.len < c_text.len) {
-                        const after =
-                            c_text[i + DIGIT_SUFFIXED_DWARF_MARKER.len];
-                        if (after >= '0' and after <= '9') {
-                            return DIGIT_SUFFIXED_DWARF_MARKER;
-                        }
+                } else if (ch == 's' and
+                    (i == 0 or !isCIdentChar(c_text[i - 1])))
+                {
+                    if (startsWithComptime(c_text[i..], S_BLOAT_MARKER)) {
+                        return S_BLOAT_MARKER;
                     }
                 }
             },
@@ -217,6 +215,9 @@ test "parseZigEnvLibDir, sanitizeStem, and detectBloatSymbol lexical safety" {
             \\}
         ;
         try std.testing.expect(parseZigEnvLibDir(null_env) == null);
+        try std.testing.expect(
+            parseZigEnvLibDir(".lib_dir = null, .other = \"/x\"") == null,
+        );
 
         const stem = try sanitizeStem(gpa, "../../weird name;rm -rf.zig");
         defer gpa.free(stem);
@@ -242,6 +243,9 @@ test "parseZigEnvLibDir, sanitizeStem, and detectBloatSymbol lexical safety" {
             detectBloatSymbol("void proof_Dwarf_section() {}") == null,
         );
         try std.testing.expect(
+            detectBloatSymbol("struct Dwarf_1 { int x; };") == null,
+        );
+        try std.testing.expect(
             detectBloatSymbol("struct Dwarf_Header_1 { int x; };") == null,
         );
         try std.testing.expect(
@@ -250,16 +254,16 @@ test "parseZigEnvLibDir, sanitizeStem, and detectBloatSymbol lexical safety" {
         const lit = "const char *s = \"debug_defaultPanic__\";";
         try std.testing.expect(detectBloatSymbol(lit) == null);
         try std.testing.expectEqualStrings(
-            "struct Dwarf_",
-            detectBloatSymbol("char q = '\"'; struct Dwarf_1 {};").?,
+            "debug_Dwarf_",
+            detectBloatSymbol("char q = '\"'; debug_Dwarf_1();").?,
         );
         try std.testing.expectEqualStrings(
-            "struct Dwarf_",
-            detectBloatSymbol("char q = '\\\"'; struct Dwarf_1 {};").?,
+            "debug_Dwarf_",
+            detectBloatSymbol("char q = '\\\"'; debug_Dwarf_1();").?,
         );
         try std.testing.expectEqualStrings(
-            "struct Dwarf_",
-            detectBloatSymbol("char q = '\\\\'; struct Dwarf_1 {};").?,
+            "debug_Dwarf_",
+            detectBloatSymbol("char q = '\\\\'; debug_Dwarf_1();").?,
         );
         try std.testing.expectEqualStrings(
             "debug_defaultPanic__",
@@ -276,19 +280,19 @@ test "parseZigEnvLibDir, sanitizeStem, and detectBloatSymbol lexical safety" {
             detectBloatSymbol("// \"\nvoid debug_defaultPanic__1(void) {}").?,
         );
         try std.testing.expectEqualStrings(
-            "struct Dwarf_",
-            detectBloatSymbol("char q = '\\''; struct Dwarf_1 {};").?,
+            "debug_Dwarf_",
+            detectBloatSymbol("char q = '\\''; debug_Dwarf_1();").?,
         );
         try std.testing.expectEqualStrings(
             "debug_defaultPanic__",
             detectBloatSymbol("// /*\nvoid debug_defaultPanic__1(void) {}").?,
         );
         try std.testing.expect(
-            detectBloatSymbol("\"hello \\\" struct Dwarf_\"") == null,
+            detectBloatSymbol("\"hello \\\" debug_Dwarf_1\"") == null,
         );
         try std.testing.expectEqualStrings(
-            "struct Dwarf_",
-            detectBloatSymbol("\"a\\\"\"; struct Dwarf_1 {};").?,
+            "debug_Dwarf_",
+            detectBloatSymbol("\"a\\\"\"; debug_Dwarf_1();").?,
         );
     }
     try std.testing.expectEqual(@as(usize, 0), safe.deinit());

@@ -4,6 +4,7 @@ const std = @import("std");
 const Allocator = std.mem.Allocator;
 const Io = std.Io;
 const pipeline = @import("pipeline.zig");
+const proc = pipeline.process;
 
 pub const REPORT_VERSION = "0.1.0";
 
@@ -108,6 +109,59 @@ const JsonReport = struct {
     results: []const JsonHarness,
 };
 
+const JsonVerifyError = struct {
+    version: []const u8,
+    passed: usize = 0,
+    failed: usize = 0,
+    total: usize = 0,
+    @"error": []const u8,
+    results: []const JsonHarness = &.{},
+};
+
+const JsonCliError = struct {
+    version: []const u8,
+    @"error": []const u8,
+};
+
+pub fn renderErrorJson(
+    gpa: Allocator,
+    is_verify: bool,
+    raw_msg: []const u8,
+) ![]u8 {
+    var owned: std.ArrayList([]u8) = .empty;
+    defer {
+        for (owned.items) |s| gpa.free(s);
+        owned.deinit(gpa);
+    }
+    const clean = try proc.sanitizeUtf8(gpa, &owned, raw_msg);
+
+    var out: Io.Writer.Allocating = .init(gpa);
+    errdefer out.deinit();
+    if (is_verify) {
+        const payload: JsonVerifyError = .{
+            .version = REPORT_VERSION,
+            .@"error" = clean,
+        };
+        try std.json.Stringify.value(
+            payload,
+            .{ .whitespace = .indent_2 },
+            &out.writer,
+        );
+    } else {
+        const payload: JsonCliError = .{
+            .version = REPORT_VERSION,
+            .@"error" = clean,
+        };
+        try std.json.Stringify.value(
+            payload,
+            .{ .whitespace = .indent_2 },
+            &out.writer,
+        );
+    }
+    try out.writer.writeByte('\n');
+    return try out.toOwnedSlice();
+}
+
 pub fn renderJson(
     gpa: Allocator,
     report: *const pipeline.RunReport,
@@ -115,6 +169,12 @@ pub fn renderJson(
     const count = report.results.items.len;
     var rows = try gpa.alloc(JsonHarness, count);
     defer gpa.free(rows);
+
+    var owned_utf8: std.ArrayList([]u8) = .empty;
+    defer {
+        for (owned_utf8.items) |s| gpa.free(s);
+        owned_utf8.deinit(gpa);
+    }
 
     var var_slices = try gpa.alloc([]JsonVar, count);
     defer {
@@ -137,31 +197,42 @@ pub fn renderJson(
     for (report.results.items, 0..) |res, idx| {
         if (res.counterexample.items.len > 0) {
             const vs = try gpa.alloc(JsonVar, res.counterexample.items.len);
-            for (res.counterexample.items, 0..) |v, j| {
-                vs[j] = .{ .name = v.name, .value = v.value };
-            }
             var_slices[idx] = vs;
+            for (res.counterexample.items, 0..) |v, j| {
+                vs[j] = .{
+                    .name = try proc.sanitizeUtf8(gpa, &owned_utf8, v.name),
+                    .value = try proc.sanitizeUtf8(gpa, &owned_utf8, v.value),
+                };
+            }
         }
         if (res.unsat_goals.items.len > 0) {
             const us = try gpa.alloc([]const u8, res.unsat_goals.items.len);
-            for (res.unsat_goals.items, 0..) |g, j| {
-                us[j] = g;
-            }
             unsat_slices[idx] = us;
+            for (res.unsat_goals.items, 0..) |g, j| {
+                us[j] = try proc.sanitizeUtf8(gpa, &owned_utf8, g);
+            }
         }
 
         const loc: ?JsonLocation = if (res.location) |l| .{
-            .file = l.file,
+            .file = try proc.sanitizeUtf8(gpa, &owned_utf8, l.file),
             .line = l.line,
             .column = l.column,
-            .source_line = l.source_line,
+            .source_line = try proc.sanitizeUtf8(
+                gpa,
+                &owned_utf8,
+                l.source_line,
+            ),
         } else null;
 
         rows[idx] = .{
-            .file = res.file_path,
-            .function = res.function_name,
+            .file = try proc.sanitizeUtf8(gpa, &owned_utf8, res.file_path),
+            .function = try proc.sanitizeUtf8(
+                gpa,
+                &owned_utf8,
+                res.function_name,
+            ),
             .status = res.status.label(),
-            .reason = res.reason,
+            .reason = try proc.sanitizeUtf8(gpa, &owned_utf8, res.reason),
             .location = loc,
             .counterexample = var_slices[idx],
             .properties_checked = res.properties_checked,
@@ -268,6 +339,39 @@ test "renderHuman and renderJson produce valid output with zero leaks" {
         try std.testing.expectEqual(
             @as(i64, 1),
             parsed.value.object.get("failed").?.integer,
+        );
+
+        // Non-UTF-8 bytes in reason/error must serialize as JSON strings,
+        // never integer arrays.
+        gpa.free(rep.results.items[0].reason);
+        rep.results.items[0].reason = try gpa.dupe(u8, "bad\xff\xc3bytes");
+        const bad_json = try renderJson(gpa, &rep);
+        defer gpa.free(bad_json);
+        var bad_parsed = try std.json.parseFromSlice(
+            std.json.Value,
+            gpa,
+            bad_json,
+            .{},
+        );
+        defer bad_parsed.deinit();
+        const row0 = bad_parsed.value.object.get("results").?.array.items[0];
+        try std.testing.expectEqualStrings(
+            "bad??bytes",
+            row0.object.get("reason").?.string,
+        );
+
+        const err_json = try renderErrorJson(gpa, true, "oops\xff");
+        defer gpa.free(err_json);
+        var err_parsed = try std.json.parseFromSlice(
+            std.json.Value,
+            gpa,
+            err_json,
+            .{},
+        );
+        defer err_parsed.deinit();
+        try std.testing.expectEqualStrings(
+            "oops?",
+            err_parsed.value.object.get("error").?.string,
         );
     }
     try std.testing.expectEqual(@as(usize, 0), safe.deinit());

@@ -19,10 +19,10 @@ with zero manual C translation.
 
 For more information, see [the documentation](docs/index.md), which includes:
 
-- [**Usage and CLI reference**](docs/usage.md): writing proof harnesses, core
-  primitives (`any`, `assume`, `assert`, `cover`), Command-Line Interface (CLI)
-  flags, JavaScript Object Notation (JSON) output, and `build.zig` integration
-  (`ziguard.addVerifyStep`).
+- [**Usage and Command-Line Interface (CLI) reference**](docs/usage.md):
+  writing proof harnesses, core primitives (`any`, `assume`, `assert`,
+  `cover`), CLI flags, JavaScript Object Notation (JSON) output, and
+  `build.zig` integration (`ziguard.addVerifyStep`).
 - [**Examples walkthrough**](docs/examples.md): progressive tour of alignment,
   runtime safety hooks, bounded loops, reachability, rich Zig types, and the
   standalone [`examples/showcase/`](examples/showcase/README.md) package.
@@ -44,6 +44,7 @@ Install these tools in `PATH` on the host build machine:
 
 - Zig `0.17.0` (`zig`)
 - CBMC `6.8.0` or newer (`cbmc` and `goto-cc`)
+- Host C compiler (`gcc` or `clang`, used by `goto-cc`'s C preprocessor)
 - Python 3 and `bash` (only for `zig build self-test`)
 
 ### Build and verify
@@ -74,8 +75,11 @@ or integrate `ziguard.addVerifyStep` into another Zig project, and follow the
 
 ## Contributing
 
-Read [`docs/development.md`](docs/development.md) before modifying code, tests,
-or documentation. See [`docs/architecture.md`](docs/architecture.md),
+Read [`CONTRIBUTING.md`](CONTRIBUTING.md) and
+[`docs/development.md`](docs/development.md) before modifying code, tests, or
+documentation. Report security or silent false-pass soundness issues privately
+via [`SECURITY.md`](SECURITY.md). See
+[`docs/architecture.md`](docs/architecture.md),
 [`tests/README.md`](tests/README.md), and
 [`proofs/README.md`](proofs/README.md) for details on the verification
 pipeline, self-test suites, and formal self-verification proofs.

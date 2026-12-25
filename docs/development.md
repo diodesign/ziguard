@@ -12,8 +12,8 @@ unverified code path, or an unchecked error is a P0 security defect.
 
 ## Structural and formatting rules
 
-- **Line width**: Wrap all `.zig`, `.h`, `.sh`, `.py`, and `.md` files at
-  `<= 80` columns (excluding markdown table rows and long URLs). Format all
+- **Line width**: Wrap all `.zig`, `.h`, `.sh`, `.py`, `.md`, and `.yml` files
+  at `<= 80` columns (excluding markdown table rows and long URLs). Format all
   Zig files with `zig fmt`.
 - **File size**: Keep every source and script file `<= 500` lines. Decompose
   growing modules into cohesive subfolders (`src/lib/panic.zig`,
@@ -84,13 +84,14 @@ unverified code path, or an unchecked error is a P0 security defect.
   `--little-endian`/`--big-endian`, and `-DZIGUARD_EXPECT_*` compile-time
   `_Static_assert` guards) plus `--bounds-check --pointer-check
   --signed-overflow-check --div-by-zero-check --unwinding-assertions` to
-  CBMC. Reject incompatible cross-ABI or cross-endianness targets, `no-body`
-  failures, parse errors, timeouts, and non-zero exit codes loudly. Enforce
-  `--drop-unused-functions --cover cover --json-ui` loudly, failing whenever
-  `totalGoals == 0` or `goalsCovered != totalGoals` while cover checking is
-  enabled. Detect accidental hosted panic bloat (`debug_defaultPanic`,
-  `Io_Threaded`, `Dwarf_`) and emit an actionable diagnostic reminding users
-  to add `pub const panic = ziguard.panic;`.
+  CBMC. Reject incompatible cross-Application Binary Interface (ABI) or
+  cross-endianness targets, `no-body` failures, parse errors, timeouts, and
+  non-zero exit codes loudly. Enforce `--drop-unused-functions --cover cover
+  --json-ui` loudly, failing whenever `totalGoals == 0` or `goalsCovered !=
+  totalGoals` while cover checking is enabled. Detect accidental hosted panic
+  bloat (`debug_defaultPanic`, `Io_Threaded`, `debug_Dwarf_`) and emit an
+  actionable diagnostic reminding users to add `pub const panic =
+  ziguard.panic;`.
 - **Supply-chain and source hygiene**: Allow zero backdoors, zero hidden
   bypasses, zero outbound network calls, and zero hidden Unicode
   bidirectional control characters (`U+200B..U+200F`, `U+202A..U+202E`,
