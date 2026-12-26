@@ -6,8 +6,9 @@ This directory contains three verification suites (see also
 - **Drift-prevention self-tests** (`run.sh`, `runner.py`,
   `cases.json`): exercises `ziguard.panic`, `ziguard.any`, `ziguard.anyRange`,
   `ziguard.anySlice`, `ziguard.CheckedAllocator`, `ziguard.assume`,
-  `ziguard.assert`, `ziguard.cover`, and the C Bounded Model Checker (CBMC)
-  end-to-end across 71 must-pass and must-fail harnesses.
+  `ziguard.assert`, `ziguard.cover`, atomics with `std.crypto.secureZero`, and
+  the C Bounded Model Checker (CBMC) end-to-end across 75 must-pass and
+  must-fail harnesses.
 - **Command-Line Interface (CLI) and downstream `build.zig` integration tests**
   (`cli.py`, `hardening.py`, `release_checks.py`, `consumer.py`): exercises
   `ziguard list`, `ziguard verify`, `--json`, source-location mapping
@@ -30,7 +31,7 @@ This directory contains three verification suites (see also
 # (use `-j1` on memory-constrained hosts to run CBMC sequentially):
 zig build self-test -j1
 
-# Run only the 71-case CBMC drift-prevention self-test suite:
+# Run only the 75-case CBMC drift-prevention self-test suite:
 ./tests/run.sh
 
 # Run native Zig unit tests (including SafeAllocator leak checks):
@@ -65,7 +66,7 @@ automatically on exit, leaving the repository clean.
 
 | File | Coverage |
 | --- | --- |
-| `tests/cases.json` | Declarative manifest of all 71 drift-prevention self-test cases. |
+| `tests/cases.json` | Declarative manifest of all 75 drift-prevention self-test cases. |
 | `tests/integer_overflow.zig` | Unsigned overflow (`must-fail`), signed overflow (`must-fail`), checked arithmetic (`must-pass` + cover). |
 | `tests/slice_bounds.zig` | Out-of-bounds indexing (`must-fail`), `start > end` sub-slicing (`must-fail`), bounds-checked access (`must-pass` + cover). |
 | `tests/runtime_panics.zig` | Null unwrap, `unreachable`, division by zero, `@panic`, `std.debug.assert`, and narrowing `@intCast` (`must-fail` and guarded `must-pass` pairs). |
@@ -74,6 +75,7 @@ automatically on exit, leaving the repository clean.
 | `tests/pointers_and_structs.zig` | Backing arrays with pointers/slices, regular/`packed`/`extern` structs, optionals, 1024-variant exhaustive enum, broken invariant, out-of-bounds (OOB) write, null C pointer dereference, `@ptrFromInt` cast-to-null, and dangling stack pointer access (`must-fail` and guarded `must-pass` pairs). |
 | `tests/allocators.zig` | `std.heap.FixedBufferAllocator` and `ziguard.CheckedAllocator` Out-Of-Memory (OOM), leak, double-free, unowned/wrong-length/wrong-alignment free, zero-length raw alloc/resize, `max_live`, and resize-of-freed harnesses (`must-pass` and `must-fail` pairs). |
 | `tests/tagged_unions.zig` | Tagged unions (all forms, 32-variant union, `noreturn` skipping, inactive field panic, unreachable variant cover), `ziguard.anyRange`, and `ziguard.anySlice` (including 65-element `--unwind` and OOB panic). |
-| `tests/cli.py`, `tests/hardening.py`, `tests/release_checks.py` | End-to-end CLI verification, `--json` schema, mapped `.zig:line:col` counterexamples (including relative imports), `@compileError` rejections and exact-message checks, target layout guards, security hardening, `$TMPDIR`/UTF-8/missing-tool checks, and bloat diagnostics. |
+| `tests/atomics_and_crypto.zig` | `std.atomic.Value`, `std.atomic.spinLoopHint()`, and `std.crypto.secureZero` on host and `riscv64-freestanding` (`must-pass` and `must-fail` pairs). |
+| `tests/cli.py`, `tests/hardening.py`, `tests/release_checks.py` | End-to-end CLI verification, `--json` schema, mapped `.zig:line:col` counterexamples (including relative imports and struct fields), `@compileError` rejections and exact-message checks, inline assembly rejection, target layout guards, security hardening, `$TMPDIR`/UTF-8/missing-tool checks, and bloat diagnostics. |
 | `tests/consumer.py` | External Zig consumer test verifying `ziguard.addVerifyStep` on `riscv64-freestanding`, installed `src/lib/allocator.zig` bundling, and allocator/union proofs from an isolated prefix. |
 | `tests/examples.py` | End-to-end test exercising every tour example in `examples/` and the standalone `examples/showcase/` project. |

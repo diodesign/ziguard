@@ -10,33 +10,23 @@ const Io = std.Io;
 const args_mod = @import("../args.zig");
 const source_map = @import("../source_map.zig");
 const proc = @import("process.zig");
+pub const assets = @import("assets.zig");
 pub const c_scan = @import("c_scan.zig");
 pub const target_mod = @import("target.zig");
+
+pub const ResolvedPaths = assets.ResolvedPaths;
+pub const ResolvePathsOutcome = assets.ResolvePathsOutcome;
+pub const resolveToolPaths = assets.resolveToolPaths;
 
 pub const MAX_SAFE_STEM_LEN = c_scan.MAX_SAFE_STEM_LEN;
 pub const parseZigEnvLibDir = c_scan.parseZigEnvLibDir;
 pub const sanitizeStemInto = c_scan.sanitizeStemInto;
 pub const sanitizeStem = c_scan.sanitizeStem;
 pub const detectBloatSymbol = c_scan.detectBloatSymbol;
+pub const detectInlineAsm = c_scan.detectInlineAsm;
 
 const MAX_GENERATED_C_BYTES: usize = 64 * 1024 * 1024;
-const TOOL_ENV_TIMEOUT_SECS: u32 = 30;
 const COMPILE_TIMEOUT_SECS: u32 = 120;
-
-// Upper bound matching POSIX PATH_MAX for `executableDirPath` lookup.
-const EXE_DIR_BUF_SIZE: usize = std.Io.Dir.max_path_bytes;
-
-pub const ResolvedPaths = struct {
-    zig_lib: []u8,
-    shim_path: []u8,
-    ziguard_lib: []u8,
-
-    pub fn deinit(self: *ResolvedPaths, gpa: Allocator) void {
-        gpa.free(self.zig_lib);
-        gpa.free(self.shim_path);
-        gpa.free(self.ziguard_lib);
-    }
-};
 
 pub const CompiledUnit = struct {
     c_path: []u8,
@@ -68,61 +58,6 @@ pub const CompileOutcome = union(enum) {
     ok: CompiledUnit,
     err: CompileErr,
 };
-
-pub const ResolvePathsOutcome = union(enum) {
-    ok: ResolvedPaths,
-    err: []u8,
-};
-
-pub fn resolveToolPaths(
-    gpa: Allocator,
-    io: Io,
-    cfg: *const args_mod.ParsedArgs,
-    child_env: ?*const std.process.Environ.Map,
-) !ResolvePathsOutcome {
-    const zig_lib = if (cfg.zig_lib) |p|
-        try gpa.dupe(u8, p)
-    else switch (try discoverZigLibDir(gpa, io, child_env)) {
-        .ok => |dir| dir,
-        .err => |msg| return .{ .err = msg },
-    };
-    errdefer gpa.free(zig_lib);
-
-    const shim_path = if (cfg.shim_path) |p|
-        try gpa.dupe(u8, p)
-    else
-        findBundledAsset(gpa, io, "shim/cbmc.h") catch |err| {
-            if (err == error.OutOfMemory) return error.OutOfMemory;
-            gpa.free(zig_lib);
-            return .{ .err = try gpa.dupe(
-                u8,
-                "bundled shim 'shim/cbmc.h' not found near ziguard binary " ++
-                    "(reinstall or pass --shim <path>)",
-            ) };
-        };
-    errdefer gpa.free(shim_path);
-
-    const ziguard_lib = if (cfg.ziguard_lib) |p|
-        try gpa.dupe(u8, p)
-    else
-        findBundledAsset(gpa, io, "src/lib.zig") catch |err| {
-            if (err == error.OutOfMemory) return error.OutOfMemory;
-            gpa.free(shim_path);
-            gpa.free(zig_lib);
-            return .{ .err = try gpa.dupe(
-                u8,
-                "bundled library 'src/lib.zig' not found near ziguard " ++
-                    "binary (reinstall or pass --ziguard-lib <path>)",
-            ) };
-        };
-    errdefer gpa.free(ziguard_lib);
-
-    return .{ .ok = .{
-        .zig_lib = zig_lib,
-        .shim_path = shim_path,
-        .ziguard_lib = ziguard_lib,
-    } };
-}
 
 pub fn compileFileUnit(
     gpa: Allocator,
@@ -190,10 +125,30 @@ pub fn compileFileUnit(
                 "'pub const panic = ziguard.panic;' to {s}",
             .{ sym, zig_file },
         );
-        gpa.free(c_path);
-        gpa.free(goto_path);
-        gpa.free(c_text);
-        return .{ .err = .{ .kind = .bloat_error, .message = msg } };
+        return compileUnitFail(
+            gpa,
+            c_path,
+            goto_path,
+            c_text,
+            .bloat_error,
+            msg,
+        );
+    }
+    if (detectInlineAsm(c_text)) |kw| {
+        const msg = try gpa.print(
+            "emitted C contains inline assembly ('{s}'); CBMC skips inline " ++
+                "asm side effects and havocs outputs — stub hardware ops " ++
+                "behind a comptime flag before verifying {s}",
+            .{ kw, zig_file },
+        );
+        return compileUnitFail(
+            gpa,
+            c_path,
+            goto_path,
+            c_text,
+            .compile_error,
+            msg,
+        );
     }
 
     if (try runGotoCc(
@@ -205,39 +160,34 @@ pub fn compileFileUnit(
         c_path,
         goto_path,
     )) |cerr| {
-        gpa.free(c_path);
-        gpa.free(goto_path);
-        gpa.free(c_text);
-        return .{ .err = cerr };
+        return compileUnitFail(
+            gpa,
+            c_path,
+            goto_path,
+            c_text,
+            cerr.kind,
+            cerr.message,
+        );
     }
 
     var src_index: source_map.SourceIndex = .{};
     errdefer src_index.deinit(gpa);
-    src_index.addFile(gpa, io, null, true, zig_file) catch |err| {
-        if (err == error.OutOfMemory) return error.OutOfMemory;
-        const msg = try gpa.print(
-            "failed to index root source '{s}': {s}",
-            .{ zig_file, @errorName(err) },
-        );
+    if (try indexUnitSources(
+        gpa,
+        io,
+        &src_index,
+        zig_file,
+        cfg.deps.items,
+    )) |m| {
         src_index.deinit(gpa);
-        gpa.free(c_path);
-        gpa.free(goto_path);
-        gpa.free(c_text);
-        return .{ .err = .{ .kind = .compile_error, .message = msg } };
-    };
-    for (cfg.deps.items) |dep| {
-        src_index.addFile(gpa, io, dep.name, false, dep.path) catch |err| {
-            if (err == error.OutOfMemory) return error.OutOfMemory;
-            const msg = try gpa.print(
-                "failed to index --dep '{s}={s}': {s}",
-                .{ dep.name, dep.path, @errorName(err) },
-            );
-            src_index.deinit(gpa);
-            gpa.free(c_path);
-            gpa.free(goto_path);
-            gpa.free(c_text);
-            return .{ .err = .{ .kind = .compile_error, .message = msg } };
-        };
+        return compileUnitFail(
+            gpa,
+            c_path,
+            goto_path,
+            c_text,
+            .compile_error,
+            m,
+        );
     }
 
     return .{ .ok = .{
@@ -247,6 +197,46 @@ pub fn compileFileUnit(
         .layout = resolved_target.layout,
         .src_index = src_index,
     } };
+}
+
+fn indexUnitSources(
+    gpa: Allocator,
+    io: Io,
+    src_index: *source_map.SourceIndex,
+    zig_file: []const u8,
+    deps: []const args_mod.DepSpec,
+) !?[]u8 {
+    src_index.addFile(gpa, io, null, true, zig_file) catch |err| {
+        if (err == error.OutOfMemory) return error.OutOfMemory;
+        return try gpa.print(
+            "failed to index root source '{s}': {s}",
+            .{ zig_file, @errorName(err) },
+        );
+    };
+    for (deps) |dep| {
+        src_index.addFile(gpa, io, dep.name, false, dep.path) catch |err| {
+            if (err == error.OutOfMemory) return error.OutOfMemory;
+            return try gpa.print(
+                "failed to index --dep '{s}={s}': {s}",
+                .{ dep.name, dep.path, @errorName(err) },
+            );
+        };
+    }
+    return null;
+}
+
+fn compileUnitFail(
+    gpa: Allocator,
+    c_path: []u8,
+    goto_path: []u8,
+    c_text: []u8,
+    kind: CompileErrorKind,
+    message: []u8,
+) CompileOutcome {
+    gpa.free(c_path);
+    gpa.free(goto_path);
+    gpa.free(c_text);
+    return .{ .err = .{ .kind = kind, .message = message } };
 }
 
 fn appendOwnedFormatted(
@@ -286,6 +276,7 @@ fn runZigBuildC(
         "zig",
         "build-obj",
         "-ofmt=c",
+        "-fno-valgrind",
         "-target",
         zig_triple,
         "--cache-dir",
@@ -411,77 +402,9 @@ fn runGotoCc(
     return null;
 }
 
-const ZigLibOutcome = union(enum) {
-    ok: []u8,
-    err: []u8,
-};
-
-fn discoverZigLibDir(
-    gpa: Allocator,
-    io: Io,
-    child_env: ?*const std.process.Environ.Map,
-) !ZigLibOutcome {
-    const res = proc.runTool(
-        gpa,
-        io,
-        &.{ "zig", "env" },
-        TOOL_ENV_TIMEOUT_SECS,
-        child_env,
-    ) catch |err| {
-        return .{ .err = try proc.formatToolSpawnError(
-            gpa,
-            "zig",
-            "install Zig >= 0.17.0",
-            err,
-        ) };
-    };
-    defer gpa.free(res.stdout);
-    defer gpa.free(res.stderr);
-    if (!proc.termExitedZero(res.term)) {
-        const detail = proc.pickDiagSnippet(res.stderr, res.stdout);
-        return .{ .err = try gpa.print("zig env failed: {s}", .{detail}) };
-    }
-    const found = parseZigEnvLibDir(res.stdout) orelse {
-        return .{ .err = try gpa.dupe(
-            u8,
-            "failed to locate .lib_dir from 'zig env' (pass --zig-lib <dir>)",
-        ) };
-    };
-    return .{ .ok = try gpa.dupe(u8, found) };
-}
-
-/// Resolves bundled assets strictly from the `ziguard` executable's install
-/// layout so untrusted files in the current working directory or shared parent
-/// directories (such as `/tmp` or `$HOME` when installed under `/tmp/<name>`
-/// or `~/.local`) can never shadow `shim/cbmc.h` or `src/lib.zig`.
-/// Checks installed `../share/ziguard/` before build-tree fallbacks.
-fn findBundledAsset(gpa: Allocator, io: Io, rel: []const u8) ![]u8 {
-    var exe_buf: [EXE_DIR_BUF_SIZE]u8 = undefined;
-    const exe_len = std.process.executableDirPath(io, &exe_buf) catch
-        return error.BundledAssetNotFound;
-    if (exe_len == 0) return error.BundledAssetNotFound;
-    const exe_dir = exe_buf[0..exe_len];
-
-    const candidates = [_][]const []const u8{
-        &.{ exe_dir, "..", "share", "ziguard", rel },
-        &.{ exe_dir, "..", "..", rel },
-        &.{ exe_dir, "..", "..", "..", rel },
-    };
-    for (candidates) |parts| {
-        const joined = try std.fs.path.join(gpa, parts);
-        if (fileExists(io, joined)) return joined;
-        gpa.free(joined);
-    }
-    return error.BundledAssetNotFound;
-}
-
-fn fileExists(io: Io, path: []const u8) bool {
-    _ = Io.Dir.cwd().statFile(io, path, .{}) catch return false;
-    return true;
-}
-
 test {
     std.testing.refAllDecls(@This());
+    _ = @import("assets.zig");
     _ = @import("c_scan.zig");
     _ = @import("target.zig");
 }

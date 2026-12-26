@@ -65,6 +65,7 @@ class SelfTestRunner:
             "zig",
             "build-obj",
             "-ofmt=c",
+            "-fno-valgrind",
             "--cache-dir",
             str(self.cache_dir),
             "--dep",

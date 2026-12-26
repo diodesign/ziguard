@@ -161,3 +161,32 @@ pub export fn proof_counterexample_helpers_safety() void {
     ziguard.cover(assigns);
     ziguard.cover(!assigns and lhs_len > 0);
 }
+
+pub export fn proof_counterexample_filter_helpers_safety() void {
+    const buf = ziguard.any([MAX_FN_BUF]u8);
+    const len = ziguard.any(usize);
+    ziguard.assume(len <= MAX_FN_BUF);
+    const slice = buf[0..len];
+
+    const suffix = cex.lhsFieldSuffix(slice);
+    ziguard.assert(suffix.len <= len, "field suffix never exceeds lhs");
+    if (suffix.len > 0) {
+        ziguard.assert(
+            suffix[0] == '.' or suffix[0] == '[',
+            "non-empty field suffix starts with '.' or '['",
+        );
+    }
+
+    const is_pad = cex.isPaddingLhs(slice);
+    const is_ssa = cex.isCbmcSsaValue(slice);
+    if (len < 5) {
+        ziguard.assert(!is_ssa, "CBMC SSA pointer sigil needs >= 5 bytes");
+    }
+
+    ziguard.cover(suffix.len > 0);
+    ziguard.cover(suffix.len == 0 and len > 0);
+    ziguard.cover(is_pad);
+    ziguard.cover(!is_pad and len > 0);
+    ziguard.cover(is_ssa);
+    ziguard.cover(!is_ssa and len >= 5);
+}

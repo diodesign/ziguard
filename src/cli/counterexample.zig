@@ -48,6 +48,8 @@ pub fn extractCounterexampleVars(
     for (trace) |ev| {
         if (ev.step_type != .assignment) continue;
         if (ev.lhs.len == 0 or ev.value_data.len == 0) continue;
+        if (isPaddingLhs(ev.lhs)) continue;
+        if (!verbose and isCbmcSsaValue(ev.value_data)) continue;
         if (!source_map.isUserTraceFrame(ev.file, ev.function, c_path)) {
             continue;
         }
@@ -59,6 +61,7 @@ pub fn extractCounterexampleVars(
                 root_fn,
                 ev.function,
                 zig_name,
+                lhsFieldSuffix(ev.lhs),
             );
             defer gpa.free(label);
             const clean_val = try formatCounterexampleValue(gpa, ev.value_data);
@@ -76,12 +79,47 @@ fn formatVarLabel(
     root_fn: []const u8,
     cur_fn: []const u8,
     zig_name: []const u8,
+    suffix: []const u8,
 ) ![]u8 {
     if (cur_fn.len == 0 or std.mem.eql(u8, cur_fn, root_fn)) {
-        return try gpa.dupe(u8, zig_name);
+        return try gpa.print("{s}{s}", .{ zig_name, suffix });
     }
     const short_fn = stripZigMangledSuffix(cur_fn);
-    return try gpa.print("{s}.{s}", .{ short_fn, zig_name });
+    return try gpa.print("{s}.{s}{s}", .{ short_fn, zig_name, suffix });
+}
+
+pub fn lhsFieldSuffix(lhs: []const u8) []const u8 {
+    const idx = std.mem.indexOfAny(u8, lhs, ".[") orelse return "";
+    return lhs[idx..];
+}
+
+pub fn isPaddingLhs(lhs: []const u8) bool {
+    return std.mem.indexOf(u8, lhs, "$pad") != null;
+}
+
+fn isSsaIdentChar(ch: u8) bool {
+    return (ch >= 'a' and ch <= 'z') or
+        (ch >= 'A' and ch <= 'Z') or
+        (ch >= '0' and ch <= '9') or
+        ch == '_';
+}
+
+/// Detects raw CBMC SSA pointer frame names such as `t5!0@1` or `t2!0@5`.
+pub fn isCbmcSsaValue(raw: []const u8) bool {
+    for (raw, 0..) |ch, i| {
+        if (ch != '!' or i == 0 or !isSsaIdentChar(raw[i - 1])) continue;
+        var pos = i + 1;
+        const d1_start = pos;
+        while (pos < raw.len and raw[pos] >= '0' and raw[pos] <= '9') {
+            pos += 1;
+        }
+        if (pos == d1_start or pos >= raw.len or raw[pos] != '@') continue;
+        pos += 1;
+        if (pos < raw.len and raw[pos] >= '0' and raw[pos] <= '9') {
+            return true;
+        }
+    }
+    return false;
 }
 
 pub fn stripZigMangledSuffix(c_fn: []const u8) []const u8 {
@@ -127,6 +165,11 @@ fn formatCounterexampleValue(gpa: Allocator, raw: []const u8) ![]u8 {
         }
         return try gpa.print("{d}", .{num});
     } else |_| {}
+    if (trimmed.len > 1 and trimmed[0] == '-') {
+        if (std.fmt.parseInt(i64, trimmed, 10)) |snum| {
+            return try gpa.print("{d}", .{snum});
+        } else |_| {}
+    }
     return try gpa.dupe(u8, raw);
 }
 
@@ -266,6 +309,104 @@ test "extractCounterexampleVars correlates dbg_var_val and avoids clobber" {
         try std.testing.expectEqualStrings("99 (0x63)", vars.items[2].value);
         try std.testing.expect(!lineAssignsLhs("= 1;", ".foo"));
         try std.testing.expect(!lineAssignsLhs("[0] = 1;", "[0]"));
+    }
+    try std.testing.expectEqual(@as(usize, 0), safe.deinit());
+}
+
+test "struct fields preserve suffixes and hide padding and SSA temps" {
+    var safe = std.heap.SafeAllocator.init(std.heap.page_allocator, .{});
+    {
+        const gpa = safe.allocator();
+        const c_src =
+            \\void proof_r(void) {
+            \\ t0 = lib_any();
+            \\ /* dbg_var_val:region */
+            \\ t6 = (struct S const *)&t5;
+            \\ /* dbg_var_val:parts */
+            \\ t7 = -128l;
+            \\ /* dbg_var_val:delta */
+            \\}
+        ;
+        var trace = [_]cbmc.TraceEvent{
+            .{
+                .step_type = .assignment,
+                .file = @constCast("/tmp/r.c"),
+                .function = @constCast("proof_r"),
+                .line = 2,
+                .lhs = @constCast("t0.base"),
+                .value_data = @constCast("4096ul"),
+                .callee = @constCast(""),
+                .reason = @constCast(""),
+            },
+            .{
+                .step_type = .assignment,
+                .file = @constCast("/tmp/r.c"),
+                .function = @constCast("proof_r"),
+                .line = 2,
+                .lhs = @constCast("t0.len"),
+                .value_data = @constCast("64ul"),
+                .callee = @constCast(""),
+                .reason = @constCast(""),
+            },
+            .{
+                .step_type = .assignment,
+                .file = @constCast("/tmp/r.c"),
+                .function = @constCast("proof_r"),
+                .line = 2,
+                .lhs = @constCast("t0.$pad2"),
+                .value_data = @constCast("0"),
+                .callee = @constCast(""),
+                .reason = @constCast(""),
+            },
+            .{
+                .step_type = .assignment,
+                .file = @constCast("/tmp/r.c"),
+                .function = @constCast("proof_r"),
+                .line = 4,
+                .lhs = @constCast("t6"),
+                .value_data = @constCast("t5!0@1"),
+                .callee = @constCast(""),
+                .reason = @constCast(""),
+            },
+            .{
+                .step_type = .assignment,
+                .file = @constCast("/tmp/r.c"),
+                .function = @constCast("proof_r"),
+                .line = 6,
+                .lhs = @constCast("t7"),
+                .value_data = @constCast("-128l"),
+                .callee = @constCast(""),
+                .reason = @constCast(""),
+            },
+        };
+        var vars = try extractCounterexampleVars(
+            gpa,
+            c_src,
+            "/tmp/r.c",
+            "proof_r",
+            &trace,
+            false,
+        );
+        defer {
+            for (vars.items) |*v| v.deinit(gpa);
+            vars.deinit(gpa);
+        }
+        try std.testing.expectEqual(@as(usize, 3), vars.items.len);
+        try std.testing.expectEqualStrings("region.base", vars.items[0].name);
+        try std.testing.expectEqualStrings(
+            "4096 (0x1000)",
+            vars.items[0].value,
+        );
+        try std.testing.expectEqualStrings("region.len", vars.items[1].name);
+        try std.testing.expectEqualStrings("64 (0x40)", vars.items[1].value);
+        try std.testing.expectEqualStrings("delta", vars.items[2].name);
+        try std.testing.expectEqualStrings("-128", vars.items[2].value);
+
+        try std.testing.expect(isCbmcSsaValue("t5!0@1"));
+        try std.testing.expect(isCbmcSsaValue("t2!0@5 + 4"));
+        try std.testing.expect(!isCbmcSsaValue("42"));
+        try std.testing.expect(!isCbmcSsaValue("hello!"));
+        try std.testing.expect(!isCbmcSsaValue("!0@1"));
     }
     try std.testing.expectEqual(@as(usize, 0), safe.deinit());
 }

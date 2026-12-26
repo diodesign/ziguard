@@ -21,14 +21,18 @@ to `/tmp`) that is always removed on exit:
    and rejects any target whose layout disagrees with the host `goto-cc` C
    preprocessor before compilation begins.
 3. **Zig C backend emission** (`src/cli/pipeline/compile.zig`): compiles each
-   unique root file once with `zig build-obj -ofmt=c -target <triple>` in a
-   safety-checked mode (`-ODebug` or `-OReleaseSafe`), wiring `--dep` graphs
-   and placing `--cache-dir` inside the ephemeral temporary workspace.
-4. **Hosted panic bloat scan** (`src/cli/pipeline/c_scan.zig`): lexes the
-   emitted C (tracking string literals, char literals, `//`, and `/* ... */`
-   comments) and fails loudly with `bloat_error` if hosted
-   `debug_defaultPanic`, `Io_Threaded`, or `debug_Dwarf_` markers appear,
-   reminding the author to bind `pub const panic = ziguard.panic;`.
+   unique root file once with `zig build-obj -ofmt=c -fno-valgrind -target
+   <triple>` in a safety-checked mode (`-ODebug` or `-OReleaseSafe`), wiring
+   `--dep` graphs and placing `--cache-dir` inside the ephemeral temporary
+   workspace. Disabling Valgrind instrumentation avoids inline-assembly client
+   requests emitted inside `std.mem` helpers on Linux `Debug` builds.
+4. **Hosted panic bloat and inline-assembly scan**
+   (`src/cli/pipeline/c_scan.zig`): lexes the emitted C (tracking string
+   literals, char literals, `//`, and `/* ... */` comments), fails loudly with
+   `bloat_error` if hosted `debug_defaultPanic`, `Io_Threaded`, or
+   `debug_Dwarf_` markers appear, and fails loudly with `compile_error` if any
+   inline assembly statement appears outside the exact zero-operand,
+   zero-clobber CPU hints emitted by `std.atomic.spinLoopHint()`.
 5. **GOTO binary lowering** (`src/cli/pipeline/compile.zig`): invokes
    `goto-cc -Wall -Wextra` with explicit layout flags (`--64`/`--32`,
    `--little-endian`/`--big-endian`, `-DZIGUARD_EXPECT_*`), `-I<zig-lib-dir>`,
@@ -148,11 +152,11 @@ loudly.
 | Path | Role |
 | --- | --- |
 | `src/lib.zig`, `src/lib/panic.zig`, `src/lib/allocator.zig` | Core primitives (`any`, `assume`, `assert`, `cover`), convenience helpers (`anyRange`, `anySlice`), 28-method Zig panic namespace, and `CheckedAllocator`. |
-| `src/cli.zig`, `src/cli/` | Modular Command-Line Interface (CLI) driver (`args`, `discover`, `pipeline`, `pipeline/compile`, `pipeline/c_scan`, `pipeline/cover`, `pipeline/process`, `pipeline/target`, `pipeline/verdict`, `cbmc`, `cbmc/trace`, `source_map`, `source_map/index`, `source_map/imports`, `counterexample`, `counterexample/assert_msg`, `report`). |
+| `src/cli.zig`, `src/cli/` | Modular Command-Line Interface (CLI) driver (`args`, `discover`, `pipeline`, `pipeline/compile`, `pipeline/assets`, `pipeline/c_scan`, `pipeline/cover`, `pipeline/process`, `pipeline/target`, `pipeline/verdict`, `cbmc`, `cbmc/trace`, `source_map`, `source_map/index`, `source_map/imports`, `counterexample`, `counterexample/assert_msg`, `report`). |
 | `shim/cbmc.h` | Minimal sound CBMC compatibility header injected via `goto-cc -include`. |
 | `examples/` | Guided tour covering alignment, runtime safety, bounded loops, reachability, rich Zig types, tagged unions, allocator verification, and the standalone `examples/showcase/` Zig package. |
-| `proofs/` | Formal self-verification proofs verifying ziguard's own `src/cli/` argument parser, stem sanitizer, bloat detector, source mapper, target layout checker, and anti-drift verdict classifier. |
-| `tests/` | Declarative 71-case CBMC drift-prevention suite (`cases.json`, `runner.py`, `run.sh`), CLI/hardening/release/downstream integration tests (`cli.py`, `hardening.py`, `release_checks.py`, `consumer.py`), and examples/showcase integration tests (`examples.py`). |
+| `proofs/` | Formal self-verification proofs verifying ziguard's own `src/cli/` argument parser, stem sanitizer, bloat/inline-asm detectors, source mapper, counterexample helpers, target layout checker, and anti-drift verdict classifier. |
+| `tests/` | Declarative 75-case CBMC drift-prevention suite (`cases.json`, `runner.py`, `run.sh`), CLI/hardening/release/downstream integration tests (`cli.py`, `hardening.py`, `release_checks.py`, `consumer.py`), and examples/showcase integration tests (`examples.py`). |
 | `docs/` | Project documentation (`index.md`, `usage.md`, `examples.md`, `architecture.md`, `development.md`). |
 
 ## Formal self-verification and Trusted Computing Base (TCB)
@@ -164,8 +168,8 @@ via `--dep`:
 | Proof file | Production module(s) verified | Key invariants proven |
 | --- | --- | --- |
 | `proofs/args.zig` | `src/cli/args.zig` | `parseDepSpec` never panics on bounded symbolic buffers, rejects reserved module names (`root`, `ziguard`, `std`, `builtin`), validates every Zig identifier byte, and blocks leading-`-` flag injection and NUL bytes. `Optimize.zigFlag()` can never emit `-OReleaseFast` or `-OReleaseSmall`, and `parseBoundedU32`, `validatePathArg`, and `validateNonFlagValue` enforce exact bounds. |
-| `proofs/compile.zig` | `src/cli/pipeline/c_scan.zig` (via `compile.zig`) | `sanitizeStemInto` never panics, clamps inputs longer than `64` bytes cleanly, and emits `1..64` bytes strictly inside `[A-Za-z0-9_-]`. `parseZigEnvLibDir` returns non-empty, in-bounds, quote-free `.lib_dir` slices, and `detectBloatSymbol` lexes C strings, character literals, and comments without hiding hosted-panic bloat markers. |
-| `proofs/source_map.zig` | `src/cli/source_map.zig`, `src/cli/source_map/index.zig`, `src/cli/counterexample.zig` | `stemFromPath`, `getSourceLine` (including `0`, `maxInt(usize)`, and Carriage-Return Line-Feed (CRLF) lines), `parseRelLineCol`, exact saturating `computeAbsoluteLine`, `stripZigMangledSuffix`, and `lineAssignsLhs` never panic, overflow, underflow, or index out of bounds on arbitrary symbolic inputs. |
+| `proofs/compile.zig` | `src/cli/pipeline/c_scan.zig` (via `compile.zig`) | `sanitizeStemInto` never panics, clamps inputs longer than `64` bytes cleanly, and emits `1..64` bytes strictly inside `[A-Za-z0-9_-]`. `parseZigEnvLibDir` returns non-empty, in-bounds, quote-free `.lib_dir` slices, `detectBloatSymbol` lexes C strings, character literals, and comments without hiding hosted-panic bloat markers, and `detectInlineAsm` rejects inline assembly while permitting only exact `std.atomic.spinLoopHint()` no-op hints. |
+| `proofs/source_map.zig` | `src/cli/source_map.zig`, `src/cli/source_map/index.zig`, `src/cli/counterexample.zig` | `stemFromPath`, `getSourceLine` (including `0`, `maxInt(usize)`, and Carriage-Return Line-Feed (CRLF) lines), `parseRelLineCol`, exact saturating `computeAbsoluteLine`, `stripZigMangledSuffix`, `lineAssignsLhs`, `lhsFieldSuffix`, `isPaddingLhs`, and `isCbmcSsaValue` never panic, overflow, underflow, or index out of bounds on arbitrary symbolic inputs. |
 | `proofs/verdict.zig` | `src/cli/pipeline/verdict.zig`, `src/cli/pipeline/process.zig`, `src/cli/pipeline/target.zig`, `src/cli/cbmc/trace.zig` | `termExitedZero` returns `true` if and only if the process exited cleanly with status `0`. `classifyVerdict` never returns `.passed` on any verification failure, `no-body` failure, tool error, non-zero exit, unsatisfied cover goal, or disallowed zero-goal cover, with 100% `ziguard.cover` reachability. `isNoiseLhs` never panics and filters internal `__CPROVER_` and `goto_symex$` symbols. `classifyLayout` and `checkHostCompat` classify `LP64`/`LLP64`/`ILP32` layouts faithfully and reject every pointer-width, C-data-model, and byte-order mismatch. |
 
 ### TCB boundaries
@@ -176,9 +180,21 @@ via `--dep`:
   under `std.heap.SafeAllocator` and `FailingAllocator` (`zig build test`)
   plus end-to-end integration tests (`zig build self-test`) validate
   `std.zig.Ast`, `std.json`, `std.process.spawn`, and filesystem operations.
-- **External toolchain binaries**: the 71-case drift-prevention suite in
-  `tests/cases.json` continuously audits `zig build-obj -ofmt=c`, `goto-cc`,
-  `cbmc`, and `shim/cbmc.h`.
+- **External toolchain binaries and C-backend gap**: ziguard verifies the C
+  emitted by `zig build-obj -ofmt=c` in `Debug` or `ReleaseSafe`, not the
+  shipped Low Level Virtual Machine (LLVM) machine binary, and relies on
+  CBMC's Boolean Satisfiability (SAT) solver backend. The 75-case
+  drift-prevention suite in `tests/cases.json` continuously audits
+  `zig build-obj -ofmt=c`, `goto-cc`, `cbmc`, and `shim/cbmc.h`. See
+  [`SECURITY.md`](../SECURITY.md) for verification scope and non-certification
+  terms.
+- **Inline assembly, atomics, and `undefined` fill**: CBMC skips inline
+  assembly side effects and havocs outputs, so `c_scan.zig` rejects all inline
+  assembly except the exact zero-operand, zero-clobber CPU hints emitted by
+  `std.atomic.spinLoopHint()`. Atomic operations (`std.atomic.Value`) are
+  modeled sequentially without multi-thread interleavings or weak-memory
+  reordering. In both `Debug` and `ReleaseSafe`, Zig `-ofmt=c` fills
+  `undefined` locals with concrete `0xaa` bytes rather than symbolic values.
 - **`CheckedAllocator` single-buffer model and Use-After-Free (UAF) boundary**:
   `src/lib/allocator.zig` is pure Zig with zero additions to `shim/cbmc.h`.
   All allocations reside in one caller-owned backing buffer (a single CBMC
@@ -214,7 +230,7 @@ Run `zig build self-test` (or `zig build self-test -j1` on memory-constrained
 hosts) to execute all three verification suites:
 
 - **Drift-prevention self-tests** (`tests/run.sh`, `tests/runner.py`,
-  `tests/cases.json`): 71 must-pass and must-fail harnesses covering checked
+  `tests/cases.json`): 75 must-pass and must-fail harnesses covering checked
   integer overflow, slice Out-Of-Bounds (OOB) and `start > end`, null optional
   unwrap, `unreachable`, division by zero, `@panic`, `std.debug.assert`,
   narrowing `@intCast`, null C pointer dereference, `@ptrFromInt`
@@ -225,10 +241,10 @@ hosts) to execute all three verification suites:
   unowned/wrong-length/wrong-alignment free, zero-length raw alloc/resize,
   `max_live`, and resize of freed pointers), tagged unions (all forms,
   `noreturn` skipping, inactive-field panic, and unreachable variant cover),
-  `ziguard.anyRange`, and `ziguard.anySlice`. Enforces zero
-  `goto-cc -Wall -Wextra` warnings, zero hosted panic bloat, exact failure
-  matching with non-empty counterexample traces, loud `--cover` checks, and
-  `timeout 60`.
+  `ziguard.anyRange`, `ziguard.anySlice`, and atomic operations with
+  `std.crypto.secureZero`. Enforces zero `goto-cc -Wall -Wextra` warnings,
+  zero hosted panic bloat, exact failure matching with non-empty
+  counterexample traces, loud `--cover` checks, and `timeout 60`.
 - **CLI, hardening, and downstream consumer tests** (`tests/cli.py`,
   `tests/hardening.py`, `tests/consumer.py`): verifies CLI output, `--json`
   schema, mapped counterexamples, `@compileError` rejections and exact

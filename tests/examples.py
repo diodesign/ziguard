@@ -337,7 +337,13 @@ def test_standalone_showcase(ziguard: str, repo: Path) -> None:
     )
     assert row["location"]["line"] == 26
     cex_vars = {v["name"] for v in row["counterexample"]}
-    assert "region" in cex_vars and "offset" in cex_vars, cex_vars
+    assert (
+        "region.base" in cex_vars
+        and "region.len" in cex_vars
+        and "offset" in cex_vars
+    ), cex_vars
+    assert all("!0@" not in v["value"] for v in row["counterexample"]), row
+    assert all("$pad" not in v["name"] for v in row["counterexample"]), row
 
 
 def test_bloat_lexer_bypass_regression(ziguard: str, repo: Path) -> None:

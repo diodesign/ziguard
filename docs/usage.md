@@ -333,7 +333,7 @@ Fetch ziguard into your project's `build.zig.zon` from a release archive or
 git URL (or reference a local checkout with `.path = "../ziguard"`):
 
 ```bash
-zig fetch --save <ziguard-release-tarball-or-git-url>
+zig fetch --save git+https://github.com/diodesign/ziguard#v26.2.0
 ```
 
 Then import `@import("ziguard")` in `build.zig` and wire proofs into
@@ -380,6 +380,41 @@ pub fn build(b: *std.Build) void {
 | `json` | `bool` | `false` | Passes `--json`. |
 | `verbose` | `bool` | `false` | Passes `--verbose`. |
 | `passthru_args` | `bool` | `true` | Forwards `zig build verify -- <args>` to `ziguard`. |
+
+## Scaling to large projects and 16-32 GiB hosts
+
+Large systems projects (such as bare-metal hypervisors or kernels) can verify
+production modules directly without duplicating logic or exhausting RAM on
+16-32 GiB workstations:
+
+- **Pass build options via `VerifyOptions.imports`**: `std.Build.Step.Options`
+  exposes `options.getOutput()`, which is a `std.Build.LazyPath`. Wire it as
+  `.{ .name = "config", .source_file = config_opts.getOutput() }` in
+  `VerifyOptions.imports`, and list transitive relative `@import` submodules in
+  `VerifyOptions.extra_inputs` for accurate build-cache invalidation.
+- **Mock bare-metal `extern` symbols and inline `asm` in Zig**: ziguard
+  rejects inline assembly loudly because CBMC skips inline asm side effects and
+  havocs outputs. Gate hardware Control and Status Register (CSR) and
+  Memory-Mapped I/O (MMIO) paths behind a comptime flag (such as
+  `is_mock_hw = builtin.is_test or config.formal_verify`), guard the production
+  entry point with a `comptime` `@compileError` if `formal_verify` is enabled
+  outside tests, and satisfy `extern fn` / `extern const` linker symbols with
+  type-checked Zig `@export` mocks rather than untyped C stubs.
+- **Schedule proofs within 16-32 GiB RAM via Zig's `Step.max_rss`**: create one
+  `ziguard.addVerifyRun(...)` step per proof file (or heavy `--filter` slice).
+  Measure each step's peak Resident Set Size (RSS) once with
+  `zig build verify-<name> --summary all`, set
+  `run.step.max_rss = measured_bytes * 3 / 2` on the returned
+  `*std.Build.Step.Run`, and invoke `zig build verify --maxrss 10G` on 16 GiB
+  hosts (or `--maxrss 24G` on 32 GiB hosts). Zig packs independent steps up to
+  the memory budget and fails any step whose peak exceeds its declared cap. Use
+  `zig build verify -j1` as a strict single-process fallback.
+- **Atomics, `secureZero`, and `undefined` semantics**: `std.atomic.Value`,
+  `std.atomic.spinLoopHint()`, and `std.crypto.secureZero` verify cleanly with
+  no shim additions. Atomics are modeled sequentially (no multi-thread
+  interleavings or weak-memory reorderings). In both `Debug` and `ReleaseSafe`,
+  Zig `-ofmt=c` fills `undefined` locals with concrete `0xaa` bytes rather than
+  symbolic values; initialize symbolic state explicitly with `ziguard.any`.
 
 ## Known Zig `-ofmt=c` limitations
 

@@ -26,6 +26,7 @@ def test_release_regressions(ziguard: str, repo: Path) -> None:
         _check_utf8_and_assert_json_safety(ziguard, repo, root)
         _check_missing_tool_diagnostics(ziguard, repo, root)
         _check_cli_json_errors_and_paths(ziguard, repo, root)
+        _check_inline_asm_and_atomics_cli(ziguard, repo, root)
 
 
 def _run_with_env(
@@ -240,3 +241,102 @@ def _check_cli_json_errors_and_paths(
     assert dedup.returncode == 0, dedup.stdout + dedup.stderr
     dedup_data = json.loads(dedup.stdout)
     assert dedup_data["total"] == 1 and dedup_data["passed"] == 1, dedup_data
+
+
+def _check_inline_asm_and_atomics_cli(
+    ziguard: str, repo: Path, root: Path
+) -> None:
+    # 8. Inline assembly must fail loudly (never silently pass when output is
+    #    discarded), including across comments/escaped-quote identifiers.
+    asm_cases = (
+        (
+            "riscv_csrrci",
+            ["--target", "riscv64-freestanding"],
+            '    const x = asm volatile (\n'
+            '        "csrrci %[ret], mstatus, 0x8"\n'
+            '        : [ret] "=r" (-> usize),\n'
+            "    );\n"
+            "    _ = x;\n"
+            "    ziguard.cover(true);\n",
+        ),
+        (
+            "host_nonvol",
+            [],
+            '    const x = asm ("nop" : [r] "=r" (-> u64));\n'
+            "    _ = x;\n"
+            "    ziguard.cover(true);\n",
+        ),
+        (
+            "mem_clobber",
+            [],
+            '    asm volatile ("" ::: .{ .memory = true });\n'
+            "    ziguard.cover(true);\n",
+        ),
+        (
+            "quote_bypass",
+            [],
+            '    const s: @"weird\\"Type" = .{ .x = ziguard.any(u32) };\n'
+            "    _ = s;\n"
+            '    asm volatile ("nop");\n'
+            "    ziguard.cover(true);\n",
+        ),
+    )
+    for name, extra_args, body in asm_cases:
+        src = root / f"asm_{name}.zig"
+        extra_decl = (
+            'pub const @"weird\\"Type" = struct { x: u32 };\n'
+            if name == "quote_bypass"
+            else ""
+        )
+        src.write_text(
+            'const ziguard = @import("ziguard");\n'
+            "pub const panic = ziguard.panic;\n"
+            f"{extra_decl}"
+            "pub export fn proof_asm() void {\n"
+            f"{body}"
+            "}\n",
+            encoding="utf-8",
+        )
+        res = run_cmd(
+            [ziguard, "verify", "--json", *extra_args, str(src)],
+            cwd=repo,
+        )
+        assert res.returncode == 1, (name, res.stdout, res.stderr)
+        row = json.loads(res.stdout)["results"][0]
+        assert row["status"] == "compile_error", (name, row)
+        assert_contains(row["reason"], "inline assembly", f"asm_{name}")
+
+    # 9. `std.atomic.Value`, `std.atomic.spinLoopHint()`, and
+    #    `std.crypto.secureZero` must pass via CLI on both host (x86_64 emits
+    #    `__asm volatile("pause"::);`) and riscv64-freestanding.
+    for extra in ([], ["--target", "riscv64-freestanding"]):
+        ok = run_cmd(
+            [
+                ziguard,
+                "verify",
+                "--json",
+                "--filter",
+                "proof_atomics_and_secure_zero_pass",
+                *extra,
+                "tests/atomics_and_crypto.zig",
+            ],
+            cwd=repo,
+        )
+        assert ok.returncode == 0, (extra, ok.stdout, ok.stderr)
+        data = json.loads(ok.stdout)
+        assert data["passed"] == 1 and data["failed"] == 0, data
+
+    # 10. Strings and identifiers containing `asm` must not false-positive.
+    benign = root / "asm_idents.zig"
+    benign.write_text(
+        'const ziguard = @import("ziguard");\n'
+        "pub const panic = ziguard.panic;\n"
+        "pub export fn proof_asm_idents() void {\n"
+        "    const asm_count = ziguard.any(u8);\n"
+        '    ziguard.assert(asm_count == asm_count, "__asm volatile(nop)");\n'
+        "    ziguard.cover(asm_count == 0);\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    benign_res = run_cmd([ziguard, "verify", "--json", str(benign)], cwd=repo)
+    assert benign_res.returncode == 0, benign_res.stdout + benign_res.stderr

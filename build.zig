@@ -17,6 +17,7 @@ const Layout = struct {
     pub const cli_args = "src/cli/args.zig";
     pub const cli_pipeline = "src/cli/pipeline.zig";
     pub const cli_compile = "src/cli/pipeline/compile.zig";
+    pub const cli_assets = "src/cli/pipeline/assets.zig";
     pub const cli_c_scan = "src/cli/pipeline/c_scan.zig";
     pub const cli_cover = "src/cli/pipeline/cover.zig";
     pub const cli_process = "src/cli/pipeline/process.zig";
@@ -67,6 +68,7 @@ const Layout = struct {
     pub const test_pointers_and_structs = "tests/pointers_and_structs.zig";
     pub const test_allocators = "tests/allocators.zig";
     pub const test_tagged_unions = "tests/tagged_unions.zig";
+    pub const test_atomics_and_crypto = "tests/atomics_and_crypto.zig";
     pub const cli_integration_script = "tests/cli.py";
     pub const hardening_integration_script = "tests/hardening.py";
     pub const release_integration_script = "tests/release_checks.py";
@@ -270,6 +272,7 @@ fn wireVerifySteps(
         b.path(Layout.cli_counterexample),
         b.path(Layout.cli_assert_msg),
         b.path(Layout.cli_compile),
+        b.path(Layout.cli_assets),
         b.path(Layout.cli_c_scan),
         b.path(Layout.cli_cover),
         b.path(Layout.cli_process),
@@ -302,6 +305,8 @@ fn wireVerifySteps(
         .{ .filter = "proof_parse_zig_env_lib_dir", .unwind = 16 },
         .{ .filter = "proof_detect_bloat_symbol", .unwind = 16 },
         .{ .filter = "proof_detect_bloat_known_markers", .unwind = 52 },
+        .{ .filter = "proof_detect_inline_asm_safety", .unwind = 12 },
+        .{ .filter = "proof_detect_inline_asm_patterns", .unwind = 44 },
     };
     for (compile_proof_slices) |slice| {
         verify_self.dependOn(addInternalVerify(b, cli_exe, .{
@@ -311,7 +316,7 @@ fn wireVerifySteps(
             .filter = slice.filter,
             .unwind = slice.unwind,
             .timeout_secs = 120,
-            .object_bits = 10,
+            .object_bits = 11,
             .passthru_args = false,
         }));
     }
@@ -365,6 +370,7 @@ fn wireSelfTestSteps(
         Layout.test_pointers_and_structs,
         Layout.test_allocators,
         Layout.test_tagged_unions,
+        Layout.test_atomics_and_crypto,
     };
     const all_example_files = [_][]const u8{
         Layout.example_align_buggy,

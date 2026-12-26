@@ -490,5 +490,32 @@
     "file": "tests/tagged_unions.zig",
     "func": "proof_any_slice_oob_fail",
     "expected_reason": "Zig panic: index out of bounds"
+  },
+  {
+    "kind": "verify_pass",
+    "label": "atomics::ops_spin_hint_and_secure_zero_pass",
+    "file": "tests/atomics_and_crypto.zig",
+    "func": "proof_atomics_and_secure_zero_pass"
+  },
+  {
+    "kind": "verify_pass",
+    "label": "atomics::ops_spin_hint_and_secure_zero_pass[riscv64-freestanding]",
+    "file": "tests/atomics_and_crypto.zig",
+    "func": "proof_atomics_and_secure_zero_pass",
+    "target": "riscv64-freestanding"
+  },
+  {
+    "kind": "verify_fail",
+    "label": "atomics::cmpxchg_bug_fail",
+    "file": "tests/atomics_and_crypto.zig",
+    "func": "proof_atomic_cmpxchg_bug_fail",
+    "expected_reason": "ziguard.assert failed"
+  },
+  {
+    "kind": "verify_fail",
+    "label": "atomics::secure_zero_partial_bug_fail",
+    "file": "tests/atomics_and_crypto.zig",
+    "func": "proof_secure_zero_partial_bug_fail",
+    "expected_reason": "ziguard.assert failed"
   }
 ]

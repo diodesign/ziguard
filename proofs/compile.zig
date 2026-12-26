@@ -17,6 +17,7 @@ const MAX_PATH_BUF: usize = 8;
 const TRUNC_PATH_BUF: usize = compile.MAX_SAFE_STEM_LEN + 6;
 const MAX_ENV_BUF: usize = 13;
 const MAX_C_BUF: usize = 14;
+const MAX_ASM_BUF: usize = 10;
 
 pub export fn proof_sanitize_stem_safety() void {
     const path_buf = ziguard.any([MAX_PATH_BUF]u8);
@@ -193,6 +194,71 @@ pub export fn proof_detect_bloat_known_markers() void {
     ziguard.assert(
         compile.detectBloatSymbol("\"a\\\"\"; debug_Dwarf_1();") != null,
         "string closes cleanly after escaped quote so trailing bloat fires",
+    );
+    ziguard.cover(true);
+}
+
+pub export fn proof_detect_inline_asm_safety() void {
+    const asm_buf = ziguard.any([MAX_ASM_BUF]u8);
+    const asm_len = ziguard.any(usize);
+    ziguard.assume(asm_len <= MAX_ASM_BUF);
+    const hit = compile.detectInlineAsm(asm_buf[0..asm_len]);
+    if (hit) |kw| {
+        ziguard.assert(kw.len > 0, "detected asm keyword is non-empty");
+    }
+
+    ziguard.cover(hit != null);
+    ziguard.cover(hit == null);
+}
+
+pub export fn proof_detect_inline_asm_patterns() void {
+    ziguard.assert(
+        compile.detectInlineAsm("__asm volatile(\"csrrci\"::);") != null,
+        "volatile inline asm is detected",
+    );
+    ziguard.assert(
+        compile.detectInlineAsm("__asm(\"nop\":);") != null,
+        "non-volatile inline asm is detected",
+    );
+    ziguard.assert(
+        compile.detectInlineAsm("__asm__(\"wfi\");") != null,
+        "double-underscore inline asm is detected",
+    );
+    ziguard.assert(
+        compile.detectInlineAsm("asm volatile(\"wfi\");") != null,
+        "plain asm keyword is detected",
+    );
+    ziguard.assert(
+        compile.detectInlineAsm("__asm volatile(\"\"::: \"memory\");") != null,
+        "memory-clobber inline asm is detected",
+    );
+    ziguard.assert(
+        compile.detectInlineAsm("__asm volatile(\"pause\"::);") == null,
+        "exact spinLoopHint pause is permitted",
+    );
+    ziguard.assert(
+        compile.detectInlineAsm("__asm volatile(\"isb\"::);") == null,
+        "exact spinLoopHint isb is permitted",
+    );
+    ziguard.assert(
+        compile.detectInlineAsm("__asm volatile(\"pause\":::\"m\");") != null,
+        "pause with clobber is still rejected",
+    );
+    ziguard.assert(
+        compile.detectInlineAsm("int wasm_mvp = 0; s.asm = 1;") == null,
+        "identifiers and fields containing asm do not false-positive",
+    );
+    ziguard.assert(
+        compile.detectInlineAsm("\"__asm(\\\"nop\\\")\"") == null,
+        "asm inside string literal is ignored",
+    );
+    ziguard.assert(
+        compile.detectInlineAsm("/* \" */ __asm(\"nop\");") != null,
+        "quote inside block comment does not hide inline asm",
+    );
+    ziguard.assert(
+        compile.detectInlineAsm("char q = '\\\"'; __asm(\"nop\");") != null,
+        "escaped quote char literal does not hide inline asm",
     );
     ziguard.cover(true);
 }

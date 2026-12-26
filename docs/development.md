@@ -90,9 +90,9 @@ unverified code path, or an unchecked error is a P0 security defect.
   non-zero exit codes loudly. Enforce `--drop-unused-functions --cover cover
   --json-ui` loudly, failing whenever `totalGoals == 0` or `goalsCovered !=
   totalGoals` while cover checking is enabled. Detect accidental hosted panic
-  bloat (`debug_defaultPanic`, `Io_Threaded`, `debug_Dwarf_`) and emit an
-  actionable diagnostic reminding users to add `pub const panic =
-  ziguard.panic;`.
+  bloat (`debug_defaultPanic`, `Io_Threaded`, `debug_Dwarf_`) and inline
+  assembly (excluding exact `std.atomic.spinLoopHint()` CPU no-op hints),
+  failing loudly with actionable diagnostics.
 - **Supply-chain and source hygiene**: Allow zero backdoors, zero hidden
   bypasses, zero outbound network calls, and zero hidden Unicode
   bidirectional control characters (`U+200B..U+200F`, `U+202A..U+202E`,
@@ -115,12 +115,13 @@ Zig's three-part `build.zig.zon` version schema without leading zeros):
   on the `stable` branch, tagged with signed tags (`v26.0.0`).
 - **Odd minor numbers** (`26.1.0`, `26.3.0`) mark beta development series on
   the `devel` branch leading toward the next stable release.
-- **Patch numbers** (`26.0.1`) carry bug or security fixes on a released
-  series.
+- **Patch numbers** (`26.0.1`) carry bug or security fixes on the latest
+  stable series (see [`SECURITY.md`](../SECURITY.md)).
 
-Development integrates on `devel`; when a release is ready, maintainers run all
-four pre-commit gates, fast-forward or merge `devel` into `stable` (which runs
-Continuous Integration (CI)), and cut a signed release tag.
+Development integrates on `devel` (where Continuous Integration (CI) runs on
+maintainer pushes); when a release is ready, maintainers run all four
+pre-commit gates, fast-forward or merge `devel` into `stable` (which also runs
+CI), and cut a signed release tag.
 
 ## Pre-commit verification gates
 
