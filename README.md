@@ -9,9 +9,8 @@ ziguard is a Bounded Model Checker (BMC) for Zig powered by
 every input to your Zig code, up to the loop bounds you set, for Zig runtime
 safety violations and failed assertions.
 
-This branch (`devel`) tracks the `26.1` (`26.1.0`) beta development series
-leading toward the `26.2` stable release. For the latest stable release
-(`26.0.0`), see the `stable` branch or GitHub Releases.
+Release `26.2` (`26.2.0`) is the current stable release; ongoing beta
+development lives on `devel`.
 
 ## Overview
 
