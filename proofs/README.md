@@ -44,7 +44,7 @@ modeled domain. Unit and integration tests validate the remaining TCB:
   plus end-to-end tests (`zig build self-test`) validate `std.zig.Ast`,
   `std.json`, subprocess spawning (`std.process.spawn`), and filesystem
   operations.
-- **External toolchain binaries**: The 42-case drift-prevention suite in
+- **External toolchain binaries**: The 71-case drift-prevention suite in
   `tests/cases.json` continuously audits `zig build-obj -ofmt=c`, `goto-cc`,
   `cbmc`, and `shim/cbmc.h`. See
   [`docs/architecture.md`](../docs/architecture.md) for known upstream Zig

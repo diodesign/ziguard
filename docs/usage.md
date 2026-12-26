@@ -54,10 +54,16 @@ Import `@import("ziguard")` to access four verification primitives and the
   and arbitrary-width integers such as `u1`, `u3`, `i7`, `u12`, `u24`),
   IEEE-754 `f32` and `f64`, exhaustive and non-exhaustive enums, arrays
   `[N]E` (including sentinels), structs (regular, `packed`, `extern`, and
-  tuples, skipping `comptime` fields), and optionals `?E`. Raw pointers and
+  tuples, skipping `comptime` fields), optionals `?E`, and tagged unions
+  (`union(enum)`, `union(enum(Int))`, `union(ExplicitEnum)`, and
+  `union(NonExhaustiveEnum)`). For tagged unions, `ziguard.any` recursively
+  populates inhabited payload fields, skips `noreturn` fields, selects strictly
+  among declared inhabited variants without emitting invalid unnamed tags, and
+  rejects untagged (`union`, `extern union`, `packed union`) and uninhabited
+  (`union(enum) {}` or all-`noreturn`) unions at compile time. Raw pointers and
   slices are rejected at compile time because unconstrained addresses are
-  unsound; construct a fixed-size backing array with `ziguard.any([N]E)` and
-  slice or point into it instead.
+  unsound; construct a fixed-size backing array with `ziguard.any([N]E)` or
+  `ziguard.anySlice(&backing)` instead.
 - `ziguard.assume(cond: bool)`: constrains symbolic execution to paths where
   `cond` holds.
 - `ziguard.assert(cond: bool, msg: []const u8)`: proves `cond` holds on every
@@ -77,6 +83,164 @@ Import `@import("ziguard")` to access four verification primitives and the
 Arrays with length greater than `64` populate elements via a runtime `for`
 loop inside `ziguard.any([N]E)` and require `--unwind >= len + 1` when CBMC's
 unwinding assertions are active.
+
+### Convenience helpers
+
+ziguard provides two convenience helpers built on `ziguard.any`:
+
+- `ziguard.anyRange(comptime T: type, min: T, max: T) T`: returns a symbolic
+  integer of type `T` in the inclusive range `[min, max]`. Both bounds may be
+  compile-time or runtime (symbolic) values, and full signed or unsigned ranges
+  (including `minInt`..`maxInt` and zero-bit integers) work without overflow.
+  Only integer types are accepted; floating-point and non-integer types are
+  rejected at compile time because Not-a-Number (NaN) and signed zeros break
+  ordering (use `ziguard.assume(std.math.isFinite(x))` explicitly for finite
+  floats). If `min > max`, `anyRange` fails loudly via a CBMC assertion
+  (`ziguard.anyRange: min must be <= max`) at the caller's `.zig:line:col`
+  instead of emitting a vacuous assumption.
+- `ziguard.anySlice(backing: anytype) []Elem`: populates a caller-owned mutable
+  backing array (`*[N]Elem`, including over-aligned pointers) in place with
+  symbolic elements and returns a prefix slice `backing[0..len]` with symbolic
+  length `0 <= len <= N`. Requiring caller-owned storage guarantees the
+  returned slice never dangles. By-value arrays, `const`, `volatile`, or
+  `allowzero` pointers, sentinel-terminated arrays, and under-aligned backing
+  pointers are rejected at compile time. Arrays with `N == 0` return
+  `backing[0..0]` with zero symbolic calls; `1 <= N <= 64` unrolls via
+  `inline for` (zero runtime loops); `N > 64` uses a runtime `for` loop and
+  requires `--unwind >= N + 1` when unwinding assertions are active.
+
+```zig
+const Command = union(enum) {
+    noop: void,
+    set_limit: u16,
+};
+
+pub export fn proof_command_and_slice() void {
+    const cmd = ziguard.any(Command);
+    const step = ziguard.anyRange(u8, 1, 8);
+    var backing: [8]u8 = undefined;
+    const payload = ziguard.anySlice(&backing);
+
+    ziguard.assert(step >= 1 and step <= 8, "step stays within [1, 8]");
+    ziguard.assert(payload.len <= backing.len, "slice stays in backing array");
+    ziguard.cover(cmd == .noop and payload.len == 0);
+    ziguard.cover(cmd == .set_limit and payload.len > 0);
+}
+```
+
+## Verifying allocator use
+
+ziguard supports a two-tier strategy for proving heap-allocating Zig code
+free of Out-Of-Memory (OOM) mishandling, leaks, and allocator contract bugs:
+
+| Tier | Allocator | Best for | What it checks |
+| --- | --- | --- | --- |
+| Tier 1 | `std.heap.FixedBufferAllocator` | Zero-overhead baseline proofs | Bounds, alignment, and capacity OOM. Only reclaims Last-In First-Out (LIFO) tail frees; does not catch leaks, double frees, wrong-size frees, or `usize` overflow on huge sizes. |
+| Tier 2 | `ziguard.CheckedAllocator(max_live)` | OOM, leak, and allocator contract proofs | Leaks, double frees, unowned or interior frees, wrong-length or wrong-alignment frees and resizes, resize of freed pointers, zero-length raw alloc/resize, `max_live` overflow, and overflow-safe OOM fault injection. |
+
+### `ziguard.CheckedAllocator(max_live)`
+
+`ziguard.CheckedAllocator(comptime max_live: usize)` (with `max_live` in
+`1..64`) is a pure-Zig, single-buffer allocator that tracks up to `max_live`
+simultaneously live allocations using unrolled `inline for` loops (adding zero
+runtime loops to your proof). Configure it with `ziguard.AllocatorOptions`:
+
+- `oom: ziguard.OomMode = .capacity_only`:
+  - `.capacity_only`: fails only when the backing buffer runs out of capacity
+    or requested size arithmetic overflows `usize`.
+  - `.nondet`: nondeterministically fails any allocation (and in-place
+    `resize`/`remap` growth) via `ziguard.any(bool)` to explore every OOM
+    recovery path.
+  - `.fail_after: usize`: fails once `alloc_attempts >= limit` (`0` fails the
+    first allocation, `1` allows one and fails the second). Pass a symbolic
+    `ziguard.anyRange(usize, 0, k)` for linear single-cutoff OOM proofs on
+    memory-constrained hosts instead of exponential `.nondet` branching.
+- `nondet_resize_fail: bool = false`: when `true`, `resize`/`remap` growth may
+  nondeterministically decline in-place growth even under `.capacity_only` or
+  `.fail_after`, exercising `Allocator.realloc` relocation paths.
+
+Always pair `init` immediately with `defer ca.assertNoLeaks();` so early OOM
+or error returns (`catch return`) never skip leak detection. Use
+`ca.liveCount()` and `ca.liveBytes()` to assert intermediate allocation counts
+and live byte totals. Injected OOM and capacity or overflow OOM are evaluated
+before checking `max_live`; exhausting `max_live` while buffer capacity remains
+fails loudly (`ziguard.CheckedAllocator: max_live exceeded`) rather than
+masquerading as OOM.
+
+```zig
+fn allocatePair(
+    gpa: std.mem.Allocator,
+    ca: *const ziguard.CheckedAllocator(4),
+) error{OutOfMemory}!void {
+    const first = try gpa.alloc(u8, 8);
+    errdefer gpa.free(first);
+
+    const second = try gpa.alloc(u8, 8);
+    defer gpa.free(second);
+    defer gpa.free(first);
+
+    ziguard.assert(ca.liveBytes() == 16, "two 8-byte blocks are live");
+    ziguard.cover(ca.liveCount() == 2);
+}
+
+pub export fn proof_oom_cleanup() void {
+    var buf: [64]u8 align(8) = undefined;
+    var ca = ziguard.CheckedAllocator(4).init(&buf, .{ .oom = .nondet });
+    defer ca.assertNoLeaks();
+
+    if (allocatePair(ca.allocator(), &ca)) |_| {
+        ziguard.cover(ca.liveCount() == 0);
+    } else |_| {
+        ziguard.cover(ca.liveCount() == 0);
+    }
+}
+```
+
+### Sizing buffers and solver bounds
+
+- **Monotonic bump index**: `CheckedAllocator` never rewinds its bump offset on
+  `free` or shrink, so freed addresses are never reissued (making double-free
+  detection immune to address-reuse errors). Size `buffer` for the *total*
+  bytes allocated across the proof path (not only peak live bytes), plus
+  alignment padding headroom. Align stack buffers (`align(8)` or `align(16)`)
+  for predictable byte budgets across host and freestanding targets.
+- **Relocating `realloc`**: reserve at least one extra `max_live` slot when
+  verifying `Allocator.realloc`, because relocation holds both the old and new
+  allocations simultaneously while copying.
+- **Object table and memory limits**: if a multi-proof file with allocators
+  approaches CBMC's default 256-object limit (such as
+  `examples/allocators/checked.zig`), pass `--object-bits 10`. On
+  memory-constrained hosts, run build verification targets sequentially with
+  `zig build verify -j1` or `zig build self-test -j1`.
+
+### Use-after-free boundary
+
+`CheckedAllocator` loudly catches allocator Application Programming Interface
+(API) Use-After-Free (UAF) violations (`free`, `resize`, or `remap` on an
+already-freed pointer, even after its ledger slot is reused). Because all
+allocations live inside one caller-owned backing buffer (a single CBMC object,
+which keeps `Allocator.realloc` relocation copies same-object safe under
+`--pointer-check`), raw dangling pointer dereferences after `free` are not
+caught by CBMC `--pointer-check` in this single-buffer model. Complement
+`CheckedAllocator` proofs with native `zig build test` unit tests running under
+`std.heap.SafeAllocator`.
+
+### Standard-library allocator caveats
+
+- **Avoid `std.testing.FailingAllocator` in CBMC harnesses**: it pulls in
+  `std.Io.Threaded` and triggers ziguard's bloat detector (`bloat_error`). Use
+  `ziguard.CheckedAllocator` with `.oom = .nondet` or
+  `.oom = .{ .fail_after = ... }` instead.
+- **Avoid cross-object `@memcpy` in `Allocator.dupe` and `ArrayList`**:
+  `Allocator.dupe` (copying from an external buffer into an allocated block)
+  and `std.ArrayList.empty` / `std.ArrayList.initCapacity` trigger Zig
+  `-ofmt=c`'s cross-object `@memcpy` `same object violation` under CBMC
+  `--pointer-check`. Copy disjoint buffers with `@memmove` or
+  `std.mem.copyForwards`, and use `std.ArrayList.initBuffer` with
+  `appendBounded` for fixed-capacity lists.
+- **`ArrayList` growth step**: dynamic `std.ArrayList` growth adds
+  `cache_line / @sizeOf(T)` elements per growth step, which can rapidly
+  exhaust compact verification buffers.
 
 ## CLI reference
 

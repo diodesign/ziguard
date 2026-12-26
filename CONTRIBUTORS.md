@@ -6,7 +6,7 @@ of their respective project contributions.
 
 ## Copyright holders
 
-Verification engine, build infrastructure, documentation:
+Verification glue, build infrastructure, documentation:
 * Copyright &copy; 2026 Chris Williams
 
 ## Future contributors

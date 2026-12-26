@@ -4,12 +4,14 @@ const std = @import("std");
 const Layout = struct {
     pub const build_zon = "build.zig.zon";
     pub const lib_root = "src/lib.zig";
-    pub const panic_source = "src/lib/panic.zig";
+    pub const lib_submodules = [_][]const u8{
+        "src/lib/panic.zig",
+        "src/lib/allocator.zig",
+    };
     pub const cli_root = "src/cli.zig";
     pub const shim_header = "shim/cbmc.h";
 
     pub const install_lib_root = "share/ziguard/src/lib.zig";
-    pub const install_panic_source = "share/ziguard/src/lib/panic.zig";
     pub const install_shim_header = "share/ziguard/shim/cbmc.h";
 
     pub const cli_args = "src/cli/args.zig";
@@ -37,6 +39,10 @@ const Layout = struct {
     pub const example_vacuous_buggy = "examples/reachability/vacuous.zig";
     pub const example_reachable = "examples/reachability/branches.zig";
     pub const example_page_entry = "examples/structures/page_entry.zig";
+    pub const example_alloc_checked = "examples/allocators/checked.zig";
+    pub const example_alloc_buggy = "examples/allocators/buggy.zig";
+    pub const example_union_commands = "examples/unions/commands.zig";
+    pub const example_union_buggy = "examples/unions/buggy.zig";
 
     pub const showcase_zon = "examples/showcase/build.zig.zon";
     pub const showcase_build = "examples/showcase/build.zig";
@@ -59,6 +65,8 @@ const Layout = struct {
     pub const test_cover_reachability = "tests/cover_reachability.zig";
     pub const test_unwind_bounds = "tests/unwind_bounds.zig";
     pub const test_pointers_and_structs = "tests/pointers_and_structs.zig";
+    pub const test_allocators = "tests/allocators.zig";
+    pub const test_tagged_unions = "tests/tagged_unions.zig";
     pub const cli_integration_script = "tests/cli.py";
     pub const hardening_integration_script = "tests/hardening.py";
     pub const release_integration_script = "tests/release_checks.py";
@@ -91,6 +99,14 @@ pub const VerifyOptions = struct {
     passthru_args: bool = true,
 };
 
+fn submodulePaths(
+    owner: anytype,
+) [Layout.lib_submodules.len]std.Build.LazyPath {
+    var out: [Layout.lib_submodules.len]std.Build.LazyPath = undefined;
+    for (Layout.lib_submodules, 0..) |sub, i| out[i] = owner.path(sub);
+    return out;
+}
+
 /// Creates a `Run` step executing `ziguard verify` for a downstream project.
 pub fn addVerifyRun(
     b: *std.Build,
@@ -98,11 +114,12 @@ pub fn addVerifyRun(
     options: VerifyOptions,
 ) *std.Build.Step.Run {
     const cli_exe = ziguard_dep.artifact("ziguard");
+    const lib_inputs = submodulePaths(ziguard_dep);
     return addVerifyRunInternal(
         b,
         cli_exe,
         ziguard_dep.path(Layout.lib_root),
-        ziguard_dep.path(Layout.panic_source),
+        &lib_inputs,
         ziguard_dep.path(Layout.shim_header),
         options,
     );
@@ -121,7 +138,7 @@ fn addVerifyRunInternal(
     b: *std.Build,
     cli_exe: *std.Build.Step.Compile,
     ziguard_lib: std.Build.LazyPath,
-    panic_source: std.Build.LazyPath,
+    lib_inputs: []const std.Build.LazyPath,
     shim_header: std.Build.LazyPath,
     options: VerifyOptions,
 ) *std.Build.Step.Run {
@@ -130,58 +147,34 @@ fn addVerifyRunInternal(
 
     run.addArg("--ziguard-lib");
     run.addFileArg(ziguard_lib);
-    run.addFileInput(panic_source);
+    for (lib_inputs) |inp| run.addFileInput(inp);
 
     run.addArg("--shim");
     run.addFileArg(shim_header);
 
-    if (options.unwind) |u| {
-        run.addArgs(&.{ "--unwind", b.fmt("{d}", .{u}) });
-    }
-    if (options.target) |t| {
-        run.addArgs(&.{ "--target", t });
-    }
-    if (options.optimize) |opt| {
-        run.addArgs(&.{ "--optimize", opt });
-    }
+    if (options.unwind) |u| run.addArgs(&.{ "--unwind", b.fmt("{d}", .{u}) });
+    if (options.target) |t| run.addArgs(&.{ "--target", t });
+    if (options.optimize) |opt| run.addArgs(&.{ "--optimize", opt });
     if (options.timeout_secs) |secs| {
         run.addArgs(&.{ "--timeout", b.fmt("{d}", .{secs}) });
     }
     if (options.object_bits) |bits| {
         run.addArgs(&.{ "--object-bits", b.fmt("{d}", .{bits}) });
     }
-    if (!options.cover) {
-        run.addArg("--no-cover");
-    }
-    if (options.allow_no_cover) {
-        run.addArg("--allow-no-cover");
-    }
-    if (options.filter) |flt| {
-        run.addArgs(&.{ "--filter", flt });
-    }
-    if (options.json) {
-        run.addArg("--json");
-    }
-    if (options.verbose) {
-        run.addArg("--verbose");
-    }
+    if (!options.cover) run.addArg("--no-cover");
+    if (options.allow_no_cover) run.addArg("--allow-no-cover");
+    if (options.filter) |flt| run.addArgs(&.{ "--filter", flt });
+    if (options.json) run.addArg("--json");
+    if (options.verbose) run.addArg("--verbose");
 
     for (options.imports) |imp| {
         run.addArg("--dep");
         run.addPrefixedFileArg(b.fmt("{s}=", .{imp.name}), imp.source_file);
     }
-    for (options.extra_inputs) |extra| {
-        run.addFileInput(extra);
-    }
-    if (options.root_source_file) |root_file| {
-        run.addFileArg(root_file);
-    }
-    for (options.root_source_files) |root_file| {
-        run.addFileArg(root_file);
-    }
-    if (options.passthru_args) {
-        run.addPassthruArgs();
-    }
+    for (options.extra_inputs) |extra| run.addFileInput(extra);
+    if (options.root_source_file) |f| run.addFileArg(f);
+    for (options.root_source_files) |f| run.addFileArg(f);
+    if (options.passthru_args) run.addPassthruArgs();
 
     return run;
 }
@@ -191,11 +184,12 @@ fn addInternalVerify(
     cli_exe: *std.Build.Step.Compile,
     options: VerifyOptions,
 ) *std.Build.Step {
+    const lib_inputs = submodulePaths(b);
     return &addVerifyRunInternal(
         b,
         cli_exe,
         b.path(Layout.lib_root),
-        b.path(Layout.panic_source),
+        &lib_inputs,
         b.path(Layout.shim_header),
         options,
     ).step;
@@ -238,9 +232,15 @@ fn wireVerifySteps(
         b.path(Layout.example_bounds_safe),
         b.path(Layout.example_reachable),
         b.path(Layout.example_page_entry),
+        b.path(Layout.example_union_commands),
     };
     verify_examples.dependOn(addInternalVerify(b, cli_exe, .{
         .root_source_files = &simple_examples,
+        .passthru_args = false,
+    }));
+    verify_examples.dependOn(addInternalVerify(b, cli_exe, .{
+        .root_source_file = b.path(Layout.example_alloc_checked),
+        .object_bits = 10,
         .passthru_args = false,
     }));
     verify_examples.dependOn(addInternalVerify(b, cli_exe, .{
@@ -344,9 +344,7 @@ fn addFileInputs(
     run: *std.Build.Step.Run,
     paths: []const []const u8,
 ) void {
-    for (paths) |p| {
-        run.addFileInput(b.path(p));
-    }
+    for (paths) |p| run.addFileInput(b.path(p));
 }
 
 fn wireSelfTestSteps(
@@ -356,9 +354,8 @@ fn wireSelfTestSteps(
     const core_assets = [_][]const u8{
         Layout.build_zon,
         Layout.lib_root,
-        Layout.panic_source,
         Layout.shim_header,
-    };
+    } ++ Layout.lib_submodules;
     const self_test_harnesses = [_][]const u8{
         Layout.test_integer_overflow,
         Layout.test_slice_bounds,
@@ -366,6 +363,8 @@ fn wireSelfTestSteps(
         Layout.test_cover_reachability,
         Layout.test_unwind_bounds,
         Layout.test_pointers_and_structs,
+        Layout.test_allocators,
+        Layout.test_tagged_unions,
     };
     const all_example_files = [_][]const u8{
         Layout.example_align_buggy,
@@ -376,6 +375,10 @@ fn wireSelfTestSteps(
         Layout.example_vacuous_buggy,
         Layout.example_reachable,
         Layout.example_page_entry,
+        Layout.example_alloc_checked,
+        Layout.example_alloc_buggy,
+        Layout.example_union_commands,
+        Layout.example_union_buggy,
         Layout.showcase_zon,
         Layout.showcase_build,
         Layout.showcase_range_alloc,
@@ -465,7 +468,9 @@ pub fn build(b: *std.Build) void {
     });
     b.installArtifact(cli_exe);
     b.installFile(Layout.lib_root, Layout.install_lib_root);
-    b.installFile(Layout.panic_source, Layout.install_panic_source);
+    for (Layout.lib_submodules) |sub| {
+        b.installFile(sub, b.fmt("share/ziguard/{s}", .{sub}));
+    }
     b.installFile(Layout.shim_header, Layout.install_shim_header);
 
     const run_cmd = b.addRunArtifact(cli_exe);

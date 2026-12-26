@@ -107,8 +107,9 @@ only if CBMC exits `0`, reports `cProverStatus == "success"`, has `0` failed
 properties, has `0` `no-body` failures, has no CBMC `ERROR` messages, and
 (when `--cover` is enabled) satisfies 100% of at least one `ziguard.cover`
 goal (`totalGoals > 0` unless `--allow-no-cover` is set). Any failing
-unwinding assertion, `no-body` check, timeout, or incompatible cross-ABI /
-cross-endianness target fails loudly.
+unwinding assertion, `no-body` check, timeout, or incompatible
+cross-Application Binary Interface (ABI) / cross-endianness target fails
+loudly.
 
 ### Source mapping and counterexample diagnostics
 
@@ -146,12 +147,12 @@ cross-endianness target fails loudly.
 
 | Path | Role |
 | --- | --- |
-| `src/lib.zig`, `src/lib/panic.zig` | Core primitives (`any`, `assume`, `assert`, `cover`) and 28-method Zig panic namespace. |
+| `src/lib.zig`, `src/lib/panic.zig`, `src/lib/allocator.zig` | Core primitives (`any`, `assume`, `assert`, `cover`), convenience helpers (`anyRange`, `anySlice`), 28-method Zig panic namespace, and `CheckedAllocator`. |
 | `src/cli.zig`, `src/cli/` | Modular Command-Line Interface (CLI) driver (`args`, `discover`, `pipeline`, `pipeline/compile`, `pipeline/c_scan`, `pipeline/cover`, `pipeline/process`, `pipeline/target`, `pipeline/verdict`, `cbmc`, `cbmc/trace`, `source_map`, `source_map/index`, `source_map/imports`, `counterexample`, `counterexample/assert_msg`, `report`). |
 | `shim/cbmc.h` | Minimal sound CBMC compatibility header injected via `goto-cc -include`. |
-| `examples/` | Guided tour covering alignment, runtime safety, bounded loops, reachability, rich Zig types, and the standalone `examples/showcase/` Zig package. |
+| `examples/` | Guided tour covering alignment, runtime safety, bounded loops, reachability, rich Zig types, tagged unions, allocator verification, and the standalone `examples/showcase/` Zig package. |
 | `proofs/` | Formal self-verification proofs verifying ziguard's own `src/cli/` argument parser, stem sanitizer, bloat detector, source mapper, target layout checker, and anti-drift verdict classifier. |
-| `tests/` | Declarative 42-case CBMC drift-prevention suite (`cases.json`, `runner.py`, `run.sh`), CLI/hardening/release/downstream integration tests (`cli.py`, `hardening.py`, `release_checks.py`, `consumer.py`), and examples/showcase integration tests (`examples.py`). |
+| `tests/` | Declarative 71-case CBMC drift-prevention suite (`cases.json`, `runner.py`, `run.sh`), CLI/hardening/release/downstream integration tests (`cli.py`, `hardening.py`, `release_checks.py`, `consumer.py`), and examples/showcase integration tests (`examples.py`). |
 | `docs/` | Project documentation (`index.md`, `usage.md`, `examples.md`, `architecture.md`, `development.md`). |
 
 ## Formal self-verification and Trusted Computing Base (TCB)
@@ -175,9 +176,19 @@ via `--dep`:
   under `std.heap.SafeAllocator` and `FailingAllocator` (`zig build test`)
   plus end-to-end integration tests (`zig build self-test`) validate
   `std.zig.Ast`, `std.json`, `std.process.spawn`, and filesystem operations.
-- **External toolchain binaries**: the 42-case drift-prevention suite in
+- **External toolchain binaries**: the 71-case drift-prevention suite in
   `tests/cases.json` continuously audits `zig build-obj -ofmt=c`, `goto-cc`,
   `cbmc`, and `shim/cbmc.h`.
+- **`CheckedAllocator` single-buffer model and Use-After-Free (UAF) boundary**:
+  `src/lib/allocator.zig` is pure Zig with zero additions to `shim/cbmc.h`.
+  All allocations reside in one caller-owned backing buffer (a single CBMC
+  object) with a strictly monotonic bump index, keeping `Allocator.realloc`
+  relocation copies same-object safe under `--pointer-check` and making
+  double-free, unowned-pointer, wrong-length, wrong-alignment, and allocator
+  Application Programming Interface (API) UAF checks sound without address
+  reuse. Because allocations share one CBMC object, raw dangling pointer
+  dereferences after `free` are not caught by CBMC `--pointer-check`;
+  complement allocator proofs with native `std.heap.SafeAllocator` unit tests.
 - **Known upstream Zig `-ofmt=c` limitations**:
   - Zig's C backend omits runtime safety checks for `@enumFromInt`
     (`invalidEnumValue`) and narrowing `@errorCast` (`unexpectedErrorCode`) in
@@ -186,35 +197,47 @@ via `--dep`:
     when verifying untrusted tags or error sets.
   - Zig's C backend emits cross-object pointer `>=` comparisons for its
     `@memcpy` alias check, causing CBMC `--pointer-check` to reject valid
-    disjoint cross-buffer `@memcpy` calls with `same object violation`.
-    ziguard keeps `--pointer-check` enabled for null and dangling pointer
-    soundness, emits an actionable diagnostic hint on `@memcpy` lines, and
-    recommends `@memmove` or `std.mem.copyForwards` for disjoint buffers.
+    disjoint cross-buffer `@memcpy` calls (including `Allocator.dupe`,
+    `std.ArrayList.empty`, and `std.ArrayList.initCapacity`) with
+    `same object violation`. ziguard keeps `--pointer-check` enabled for null
+    and dangling pointer soundness, emits an actionable diagnostic hint on
+    `@memcpy` lines, and recommends `@memmove` or `std.mem.copyForwards` for
+    disjoint buffers and `std.ArrayList.initBuffer` with `appendBounded` for
+    fixed-capacity lists.
   - Inside `@setRuntimeSafety(false)`, `unreachable` lowers to
     `__builtin_unreachable()`, which CBMC treats as an assumption rather than
     a trap.
 
 ## Self-test and integration suites
 
-Run `zig build self-test` to execute all three verification suites:
+Run `zig build self-test` (or `zig build self-test -j1` on memory-constrained
+hosts) to execute all three verification suites:
 
 - **Drift-prevention self-tests** (`tests/run.sh`, `tests/runner.py`,
-  `tests/cases.json`): 42 must-pass and must-fail harnesses covering checked
+  `tests/cases.json`): 71 must-pass and must-fail harnesses covering checked
   integer overflow, slice Out-Of-Bounds (OOB) and `start > end`, null optional
   unwrap, `unreachable`, division by zero, `@panic`, `std.debug.assert`,
   narrowing `@intCast`, null C pointer dereference, `@ptrFromInt`
   cast-to-null, dangling stack pointers, vacuous `assume` / unreachable
-  `cover` / zero-goal rejection, and insufficient versus sufficient `--unwind`.
-  Enforces zero `goto-cc -Wall -Wextra` warnings, zero hosted panic bloat,
-  exact failure matching with non-empty counterexample traces, loud `--cover`
-  checks, and `timeout 60`.
+  `cover` / zero-goal rejection, insufficient versus sufficient `--unwind`,
+  allocator contracts (`std.heap.FixedBufferAllocator` and
+  `ziguard.CheckedAllocator` Out-Of-Memory (OOM), leaks, double-free,
+  unowned/wrong-length/wrong-alignment free, zero-length raw alloc/resize,
+  `max_live`, and resize of freed pointers), tagged unions (all forms,
+  `noreturn` skipping, inactive-field panic, and unreachable variant cover),
+  `ziguard.anyRange`, and `ziguard.anySlice`. Enforces zero
+  `goto-cc -Wall -Wextra` warnings, zero hosted panic bloat, exact failure
+  matching with non-empty counterexample traces, loud `--cover` checks, and
+  `timeout 60`.
 - **CLI, hardening, and downstream consumer tests** (`tests/cli.py`,
   `tests/hardening.py`, `tests/consumer.py`): verifies CLI output, `--json`
-  schema, mapped counterexamples, relative `@import` mapping, CWD and parent
-  prefix shim-hijack defense, bloat detection, target layout rejection,
-  diamond `--dep` graphs, `--object-bits`, runaway-trace termination, zero
-  temp-directory leaks, and an external Zig package adopting
-  `ziguard.addVerifyStep`.
+  schema, mapped counterexamples, `@compileError` rejections and exact
+  diagnostic messages for `CheckedAllocator`, tagged unions, `anyRange`, and
+  `anySlice`, relative `@import` mapping, CWD and parent prefix shim-hijack
+  defense, bloat detection, target layout rejection, diamond `--dep` graphs,
+  `--object-bits`, runaway-trace termination, zero temp-directory leaks,
+  installed `src/lib/allocator.zig` bundling, and an external Zig package
+  adopting `ziguard.addVerifyStep`.
 - **Examples and showcase integration tests** (`tests/examples.py`): verifies
   every tour example (must-pass and must-fail) and runs `zig build`,
   `zig build run`, `zig build test`, `zig build verify`, and the negative

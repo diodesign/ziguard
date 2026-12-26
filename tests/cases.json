@@ -279,5 +279,216 @@
     "func": "proof_slice_oob_fail",
     "expected_reason": "Zig panic: index out of bounds",
     "target": "x86_64-freestanding"
+  },
+  {
+    "kind": "verify_pass",
+    "label": "allocators::fba_lifecycle_pass",
+    "file": "tests/allocators.zig",
+    "func": "proof_fba_lifecycle_pass",
+    "object_bits": 10
+  },
+  {
+    "kind": "verify_pass",
+    "label": "allocators::fba_lifecycle_pass[x86_64-freestanding]",
+    "file": "tests/allocators.zig",
+    "func": "proof_fba_lifecycle_pass",
+    "target": "x86_64-freestanding",
+    "object_bits": 10
+  },
+  {
+    "kind": "verify_fail",
+    "label": "allocators::fba_oob_fail",
+    "file": "tests/allocators.zig",
+    "func": "proof_fba_oob_fail",
+    "expected_reason": "Zig panic: index out of bounds",
+    "object_bits": 10
+  },
+  {
+    "kind": "verify_pass",
+    "label": "allocators::fba_oom_handled_pass",
+    "file": "tests/allocators.zig",
+    "func": "proof_fba_oom_handled_pass",
+    "object_bits": 10
+  },
+  {
+    "kind": "verify_pass",
+    "label": "allocators::checked_non_lifo_oom_pass",
+    "file": "tests/allocators.zig",
+    "func": "proof_checked_non_lifo_oom_pass",
+    "object_bits": 10
+  },
+  {
+    "kind": "verify_pass",
+    "label": "allocators::checked_non_lifo_oom_pass[x86_64-freestanding]",
+    "file": "tests/allocators.zig",
+    "func": "proof_checked_non_lifo_oom_pass",
+    "target": "x86_64-freestanding",
+    "object_bits": 10
+  },
+  {
+    "kind": "verify_pass",
+    "label": "allocators::checked_fail_after_symbolic_pass",
+    "file": "tests/allocators.zig",
+    "func": "proof_checked_fail_after_pass",
+    "object_bits": 10
+  },
+  {
+    "kind": "verify_pass",
+    "label": "allocators::checked_realloc_and_huge_oom_pass",
+    "file": "tests/allocators.zig",
+    "func": "proof_checked_realloc_huge_pass",
+    "object_bits": 10
+  },
+  {
+    "kind": "verify_fail",
+    "label": "allocators::checked_leak_on_oom_fail",
+    "file": "tests/allocators.zig",
+    "func": "proof_checked_leak_on_oom_fail",
+    "expected_reason": "ziguard.assert failed",
+    "object_bits": 10
+  },
+  {
+    "kind": "verify_fail",
+    "label": "allocators::checked_double_free_aba_fail",
+    "file": "tests/allocators.zig",
+    "func": "proof_checked_double_free_aba_fail",
+    "expected_reason": "ziguard.assert failed",
+    "object_bits": 10
+  },
+  {
+    "kind": "verify_fail",
+    "label": "allocators::checked_foreign_free_fail",
+    "file": "tests/allocators.zig",
+    "func": "proof_checked_foreign_free_fail",
+    "expected_reason": "ziguard.assert failed",
+    "object_bits": 10
+  },
+  {
+    "kind": "verify_fail",
+    "label": "allocators::checked_wrong_len_free_fail",
+    "file": "tests/allocators.zig",
+    "func": "proof_checked_wrong_len_free_fail",
+    "expected_reason": "ziguard.assert failed",
+    "object_bits": 10
+  },
+  {
+    "kind": "verify_fail",
+    "label": "allocators::checked_wrong_align_free_fail",
+    "file": "tests/allocators.zig",
+    "func": "proof_checked_wrong_align_free_fail",
+    "expected_reason": "ziguard.assert failed",
+    "object_bits": 10
+  },
+  {
+    "kind": "verify_fail",
+    "label": "allocators::checked_max_live_exceeded_fail",
+    "file": "tests/allocators.zig",
+    "func": "proof_checked_max_live_fail",
+    "expected_reason": "ziguard.assert failed",
+    "object_bits": 10
+  },
+  {
+    "kind": "verify_fail",
+    "label": "allocators::checked_resize_freed_fail",
+    "file": "tests/allocators.zig",
+    "func": "proof_checked_resize_freed_fail",
+    "expected_reason": "ziguard.assert failed",
+    "object_bits": 10
+  },
+  {
+    "kind": "verify_fail",
+    "label": "allocators::checked_raw_alloc_zero_fail",
+    "file": "tests/allocators.zig",
+    "func": "proof_checked_raw_alloc_zero_fail",
+    "expected_reason": "ziguard.assert failed",
+    "object_bits": 10
+  },
+  {
+    "kind": "verify_fail",
+    "label": "allocators::checked_raw_resize_zero_fail",
+    "file": "tests/allocators.zig",
+    "func": "proof_checked_raw_resize_zero_fail",
+    "expected_reason": "ziguard.assert failed",
+    "object_bits": 10
+  },
+  {
+    "kind": "verify_pass",
+    "label": "tagged_unions::all_forms_pass",
+    "file": "tests/tagged_unions.zig",
+    "func": "proof_tagged_unions_all_forms_pass"
+  },
+  {
+    "kind": "verify_pass",
+    "label": "tagged_unions::all_forms_pass[x86_64-freestanding]",
+    "file": "tests/tagged_unions.zig",
+    "func": "proof_tagged_unions_all_forms_pass",
+    "target": "x86_64-freestanding"
+  },
+  {
+    "kind": "verify_pass",
+    "label": "tagged_unions::moderate_32_variants_pass",
+    "file": "tests/tagged_unions.zig",
+    "func": "proof_union_32_variants_pass"
+  },
+  {
+    "kind": "verify_fail",
+    "label": "tagged_unions::inactive_field_fail",
+    "file": "tests/tagged_unions.zig",
+    "func": "proof_inactive_union_field_fail",
+    "expected_reason": "Zig panic: access of inactive union field"
+  },
+  {
+    "kind": "verify_fail",
+    "label": "tagged_unions::inactive_field_fail[x86_64-freestanding]",
+    "file": "tests/tagged_unions.zig",
+    "func": "proof_inactive_union_field_fail",
+    "expected_reason": "Zig panic: access of inactive union field",
+    "target": "x86_64-freestanding"
+  },
+  {
+    "kind": "cover_fail",
+    "label": "tagged_unions::unreachable_variant_cover_fail",
+    "file": "tests/tagged_unions.zig",
+    "func": "proof_unreachable_variant_cover_fail"
+  },
+  {
+    "kind": "verify_pass",
+    "label": "tagged_unions::any_range_pass",
+    "file": "tests/tagged_unions.zig",
+    "func": "proof_any_range_pass"
+  },
+  {
+    "kind": "verify_fail",
+    "label": "tagged_unions::any_range_const_invalid_fail",
+    "file": "tests/tagged_unions.zig",
+    "func": "proof_any_range_const_invalid_fail",
+    "expected_reason": "ziguard.assert failed"
+  },
+  {
+    "kind": "verify_fail",
+    "label": "tagged_unions::any_range_runtime_invalid_fail",
+    "file": "tests/tagged_unions.zig",
+    "func": "proof_any_range_runtime_invalid_fail",
+    "expected_reason": "ziguard.assert failed"
+  },
+  {
+    "kind": "verify_pass",
+    "label": "tagged_unions::any_slice_pass",
+    "file": "tests/tagged_unions.zig",
+    "func": "proof_any_slice_pass"
+  },
+  {
+    "kind": "verify_pass",
+    "label": "tagged_unions::any_slice_large_65_pass",
+    "file": "tests/tagged_unions.zig",
+    "func": "proof_any_slice_large_65_pass",
+    "unwind": 67
+  },
+  {
+    "kind": "verify_fail",
+    "label": "tagged_unions::any_slice_oob_fail",
+    "file": "tests/tagged_unions.zig",
+    "func": "proof_any_slice_oob_fail",
+    "expected_reason": "Zig panic: index out of bounds"
   }
 ]

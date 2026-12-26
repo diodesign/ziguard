@@ -128,6 +128,7 @@ class SelfTestRunner:
         rel_zig = case["file"]
         func = case["func"]
         unwind = case.get("unwind")
+        object_bits = case.get("object_bits")
         check_cover = case.get("check_cover", True)
         target = case.get("target")
 
@@ -139,8 +140,7 @@ class SelfTestRunner:
                 func,
                 *DEFAULT_VERIFY_FLAGS,
             ]
-            if unwind is not None:
-                args.extend(["--unwind", str(unwind)])
+            extend_cbmc_opts(args, unwind, object_bits)
             args.append(str(goto_file))
 
             rc, payload = run_cbmc_json(args)
@@ -160,7 +160,7 @@ class SelfTestRunner:
             detail = f"verify OK ({len(props)} properties)"
             if check_cover:
                 covered, total = run_cover_check(
-                    goto_file, func, unwind, self.cbmc_layout_flags
+                    goto_file, func, unwind, self.cbmc_layout_flags, object_bits
                 )
                 detail += f", cover OK ({covered}/{total} goals)"
 
@@ -174,6 +174,7 @@ class SelfTestRunner:
         func = case["func"]
         expected = case["expected_reason"]
         unwind = case.get("unwind")
+        object_bits = case.get("object_bits")
         target = case.get("target")
 
         try:
@@ -184,8 +185,7 @@ class SelfTestRunner:
                 func,
                 *DEFAULT_VERIFY_FLAGS,
             ]
-            if unwind is not None:
-                args.extend(["--unwind", str(unwind)])
+            extend_cbmc_opts(args, unwind, object_bits)
             args.append(str(goto_file))
 
             rc, payload = run_cbmc_json(args)
@@ -259,6 +259,7 @@ class SelfTestRunner:
         func = case["func"]
         expect_zero = bool(case.get("expect_zero_goals", False))
         unwind = case.get("unwind")
+        object_bits = case.get("object_bits")
         target = case.get("target")
 
         try:
@@ -271,8 +272,7 @@ class SelfTestRunner:
                 "--function",
                 func,
             ]
-            if unwind is not None:
-                cover_args.extend(["--unwind", str(unwind)])
+            extend_cbmc_opts(cover_args, unwind, object_bits)
             cover_args.append(str(goto_file))
 
             cov_rc, cov_payload = run_cbmc_json(cover_args)
@@ -311,15 +311,15 @@ class SelfTestRunner:
             self.results.append((label, "MUST-FAIL-COVER", False, str(exc)))
 
     def run_case(self, case: dict[str, Any]) -> None:
-        kind = case["kind"]
-        if kind == "verify_pass":
-            self.check_verify_pass(case)
-        elif kind == "verify_fail":
-            self.check_verify_fail(case)
-        elif kind == "cover_fail":
-            self.check_cover_fail(case)
-        else:
-            raise RuntimeError(f"unknown self-test case kind: {kind}")
+        handlers = {
+            "verify_pass": self.check_verify_pass,
+            "verify_fail": self.check_verify_fail,
+            "cover_fail": self.check_cover_fail,
+        }
+        handler = handlers.get(case["kind"])
+        if handler is None:
+            raise RuntimeError(f"unknown self-test case kind: {case['kind']}")
+        handler(case)
 
 
 def host_layout_flags() -> tuple[list[str], list[str]]:
@@ -400,11 +400,7 @@ def extract_cover_summary(
     payload: list[dict[str, Any]],
 ) -> tuple[int, int, list[dict[str, Any]]]:
     for item in payload:
-        if (
-            "goals" in item
-            and "totalGoals" in item
-            and "goalsCovered" in item
-        ):
+        if "goals" in item and "totalGoals" in item and "goalsCovered" in item:
             return (
                 int(item["goalsCovered"]),
                 int(item["totalGoals"]),
@@ -413,11 +409,21 @@ def extract_cover_summary(
     raise RuntimeError("CBMC --cover cover JSON output missing goals summary")
 
 
+def extend_cbmc_opts(
+    args: list[str], unwind: int | None, object_bits: int | None
+) -> None:
+    if unwind is not None:
+        args.extend(["--unwind", str(unwind)])
+    if object_bits is not None:
+        args.extend(["--object-bits", str(object_bits)])
+
+
 def run_cover_check(
     goto_file: Path,
     func: str,
     unwind: int | None,
     layout_flags: list[str],
+    object_bits: int | None = None,
 ) -> tuple[int, int]:
     cover_args = [
         *layout_flags,
@@ -427,8 +433,7 @@ def run_cover_check(
         "--function",
         func,
     ]
-    if unwind is not None:
-        cover_args.extend(["--unwind", str(unwind)])
+    extend_cbmc_opts(cover_args, unwind, object_bits)
     cover_args.append(str(goto_file))
 
     cov_rc, cov_payload = run_cbmc_json(cover_args)

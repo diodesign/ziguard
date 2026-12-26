@@ -24,12 +24,15 @@ with zero manual C translation.
 For more information, see [the documentation](docs/index.md), which includes:
 
 - [**Usage and Command-Line Interface (CLI) reference**](docs/usage.md):
-  writing proof harnesses, core primitives (`any`, `assume`, `assert`,
-  `cover`), CLI flags, JavaScript Object Notation (JSON) output, and
-  `build.zig` integration (`ziguard.addVerifyStep`).
+  writing proof harnesses, core primitives (`any` including tagged unions,
+  `assume`, `assert`, `cover`), convenience helpers (`anyRange`, `anySlice`),
+  allocator verification (`CheckedAllocator`), CLI flags, JavaScript Object
+  Notation (JSON) output, and `build.zig` integration
+  (`ziguard.addVerifyStep`).
 - [**Examples walkthrough**](docs/examples.md): progressive tour of alignment,
-  runtime safety hooks, bounded loops, reachability, rich Zig types, and the
-  standalone [`examples/showcase/`](examples/showcase/README.md) package.
+  runtime safety hooks, bounded loops, reachability, rich Zig types, tagged
+  unions, allocator verification, and the standalone
+  [`examples/showcase/`](examples/showcase/README.md) package.
 - [**Architecture and technical details**](docs/architecture.md): verification
   pipeline, minimal CBMC shim, all 28 Zig panic hooks, target layout matching,
   source mapping, repository layout, self-verification proofs, and self-test
@@ -62,7 +65,8 @@ Install these tools in `PATH` on the host build machine:
    zig build verify
    ```
    You can also run the tour examples (`zig build verify-examples`) or
-   self-verification proofs (`zig build verify-self`) individually.
+   self-verification proofs (`zig build verify-self`) individually. Pass `-j1`
+   on memory-constrained hosts to run CBMC invocations sequentially.
 3. Run the CLI against the buggy alignment example to inspect a mapped
    counterexample:
    ```bash
@@ -72,6 +76,7 @@ Install these tools in `PATH` on the host build machine:
    ```bash
    zig build self-test
    ```
+   Pass `-j1` (`zig build self-test -j1`) on memory-constrained hosts.
 
 See [Usage and CLI reference](docs/usage.md) to write your own proof harness
 or integrate `ziguard.addVerifyStep` into another Zig project, and follow the

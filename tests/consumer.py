@@ -156,6 +156,11 @@ def test_installed_prefix_beats_parent_shadowing(ziguard: str) -> None:
         (prefix / "bin").mkdir(parents=True)
         shutil.copy2(src_bin, prefix / "bin" / src_bin.name)
         shutil.copytree(src_share, prefix / "share" / "ziguard")
+        alloc_asset = (
+            prefix / "share" / "ziguard" / "src" / "lib" / "allocator.zig"
+        )
+        if not alloc_asset.is_file():
+            raise AssertionError(f"missing installed allocator: {alloc_asset}")
 
         # Plant a hostile no-op shim and broken lib in `<prefix>/..` (which is
         # `exe_dir/../..`, e.g., `/tmp` when installed to `/tmp/<name>`).
@@ -222,18 +227,38 @@ def test_installed_prefix_beats_parent_shadowing(ziguard: str) -> None:
         valid.write_text(
             'const ziguard = @import("ziguard");\n'
             "pub const panic = ziguard.panic;\n"
+            "const Msg = union(enum) { idle: void, val: u8 };\n"
             "pub export fn proof_parent_shadow_ok() void {\n"
-            "    const a = ziguard.any(u32);\n"
+            "    const a = ziguard.anyRange(u32, 1, 8);\n"
             "    const b = ziguard.any(u32);\n"
             "    const sum, const ov = @addWithOverflow(a, b);\n"
-            "    if (ov == 0) ziguard.assert(sum >= a, \"monotonic\");\n"
-            "    ziguard.cover(ov == 0);\n"
-            "    ziguard.cover(ov != 0);\n"
+            '    if (ov == 0) ziguard.assert(sum >= a, "monotonic");\n'
+            "    const m = ziguard.any(Msg);\n"
+            "    var sbuf: [4]u8 = undefined;\n"
+            "    const sl = ziguard.anySlice(&sbuf);\n"
+            "    var abuf: [32]u8 align(8) = undefined;\n"
+            "    var ca = ziguard.CheckedAllocator(2).init(&abuf, .{\n"
+            "        .oom = .nondet,\n"
+            "    });\n"
+            "    defer ca.assertNoLeaks();\n"
+            "    if (ca.allocator().alloc(u8, 4)) |p| {\n"
+            "        ca.allocator().free(p);\n"
+            "    } else |_| {}\n"
+            "    ziguard.cover(ov == 0 and m == .idle and sl.len == 0);\n"
+            "    ziguard.cover(ov != 0 and m == .val and sl.len == 4);\n"
             "}\n",
             encoding="utf-8",
         )
         ok = run_cmd(
-            [installed_bin, "verify", "--json", str(valid)], cwd=empty_cwd
+            [
+                installed_bin,
+                "verify",
+                "--json",
+                "--object-bits",
+                "10",
+                str(valid),
+            ],
+            cwd=empty_cwd,
         )
         assert ok.returncode == 0, (ok.returncode, ok.stdout, ok.stderr)
         ok_row = json.loads(ok.stdout)["results"][0]

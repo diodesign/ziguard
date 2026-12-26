@@ -12,8 +12,8 @@ with [`README.md`](../README.md).
 
 | Guide | Audience | Summary |
 | --- | --- | --- |
-| [Usage and CLI reference](usage.md) | Users and integrators | Writing `proof_*` harnesses, core primitives (`any`, `assume`, `assert`, `cover`), Command-Line Interface (CLI) flags and exit codes, JavaScript Object Notation (JSON) output, and `build.zig` integration via `ziguard.addVerifyStep`. |
-| [Examples walkthrough](examples.md) | New users | Progressive tour of alignment bugs, runtime safety hooks, bounded loops, reachability checks, rich Zig types, and the standalone `examples/showcase/` Zig package. |
+| [Usage and CLI reference](usage.md) | Users and integrators | Writing `proof_*` harnesses, core primitives (`any` including tagged unions, `assume`, `assert`, `cover`), convenience helpers (`anyRange`, `anySlice`), allocator verification (`CheckedAllocator`), Command-Line Interface (CLI) flags and exit codes, JavaScript Object Notation (JSON) output, and `build.zig` integration via `ziguard.addVerifyStep`. |
+| [Examples walkthrough](examples.md) | New users | Progressive tour of alignment bugs, runtime safety hooks, bounded loops, reachability checks, rich Zig types, tagged unions, allocator verification, and the standalone `examples/showcase/` Zig package. |
 | [Architecture and technical details](architecture.md) | Maintainers and auditors | Seven-stage verification pipeline, all 28 Zig runtime safety panic hooks, `shim/cbmc.h` design, target layout and byte-order matching, source mapping, security hardening, repository layout, formal self-verification proofs, and self-test invariants. |
 | [Development and review standards](development.md) | Contributors | Priority hierarchy, structural and formatting rules, idiomatic Zig standards, memory ownership discipline, security mandates, documentation style, and pre-commit verification gates. |
 

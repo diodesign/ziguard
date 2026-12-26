@@ -215,9 +215,18 @@ def _check_mapped_fail_json(
     func_filter: str,
     expected_reason: str,
     required_vars: set[str],
+    extra_args: tuple[str, ...] = (),
 ) -> None:
     res = run_cmd(
-        [ziguard, "verify", "--json", "--filter", func_filter, zig_file],
+        [
+            ziguard,
+            "verify",
+            "--json",
+            *extra_args,
+            "--filter",
+            func_filter,
+            zig_file,
+        ],
         cwd=repo,
     )
     assert res.returncode == 1, (func_filter, res.stdout, res.stderr)
@@ -234,6 +243,124 @@ def _check_mapped_fail_json(
             f"[{func_filter}] missing counterexample vars {sorted(missing)}; "
             f"got {row['counterexample']}"
         )
+
+
+def test_allocator_and_union_messages(ziguard: str, repo: Path) -> None:
+    ca_pfx = "ziguard.assert failed: ziguard.CheckedAllocator: "
+    alloc_cases = (
+        ("proof_checked_leak_on_oom_fail", "memory leak detected"),
+        (
+            "proof_checked_double_free_aba_fail",
+            "double free or invalid pointer",
+        ),
+        ("proof_checked_foreign_free_fail", "free of unowned pointer"),
+        ("proof_checked_wrong_len_free_fail", "free with wrong length"),
+        ("proof_checked_wrong_align_free_fail", "free with wrong alignment"),
+        ("proof_checked_max_live_fail", "max_live exceeded"),
+        (
+            "proof_checked_resize_freed_fail",
+            "resize of freed or invalid pointer",
+        ),
+        ("proof_checked_raw_alloc_zero_fail", "alloc with zero length"),
+        (
+            "proof_checked_raw_resize_zero_fail",
+            "resize or remap to zero length",
+        ),
+    )
+    for func, tail in alloc_cases:
+        _check_mapped_fail_json(
+            ziguard,
+            repo,
+            "tests/allocators.zig",
+            func,
+            ca_pfx + tail,
+            set(),
+            extra_args=("--object-bits", "10"),
+        )
+
+    rng_msg = "ziguard.assert failed: ziguard.anyRange: min must be <= max"
+    inact_msg = "Zig panic: access of inactive union field"
+    union_cases = (
+        ("proof_any_range_const_invalid_fail", rng_msg),
+        ("proof_any_range_runtime_invalid_fail", rng_msg),
+        ("proof_inactive_union_field_fail", inact_msg),
+    )
+    for func, msg in union_cases:
+        _check_mapped_fail_json(
+            ziguard, repo, "tests/tagged_unions.zig", func, msg, set()
+        )
+
+
+def test_compile_error_rejections(ziguard: str, repo: Path) -> None:
+    no_tag = "has no tag discriminator"
+    no_inh = "with no inhabited fields"
+    bad_ptr = "expected mutable pointer to backing array"
+    bad_ml = "max_live must be in 1..64"
+    sent_err = "sentinel-terminated backing array"
+    cases = (
+        (
+            "bare_union",
+            "const U = union { a: u8, b: u16 }; _ = ziguard.any(U);",
+            no_tag,
+        ),
+        (
+            "extern_union",
+            "const U = extern union { a: u8, b: u16 }; _ = ziguard.any(U);",
+            no_tag,
+        ),
+        (
+            "packed_union",
+            "const U = packed union { a: u8, b: u8 }; _ = ziguard.any(U);",
+            no_tag,
+        ),
+        (
+            "empty_union",
+            "const U = union(enum) {}; _ = ziguard.any(U);",
+            no_inh,
+        ),
+        (
+            "all_noreturn",
+            "const U = union(enum) { a: noreturn, b: noreturn }; "
+            "_ = ziguard.any(U);",
+            no_inh,
+        ),
+        (
+            "any_range_f32",
+            "_ = ziguard.anyRange(f32, 0.0, 1.0);",
+            "expected integer type",
+        ),
+        (
+            "slice_val",
+            "const b: [4]u8 = undefined; _ = ziguard.anySlice(b);",
+            bad_ptr,
+        ),
+        (
+            "slice_const",
+            "const b: [4]u8 = @splat(0); _ = ziguard.anySlice(&b);",
+            bad_ptr,
+        ),
+        (
+            "slice_sent",
+            "var b: [4:0]u8 = undefined; _ = ziguard.anySlice(&b);",
+            sent_err,
+        ),
+        ("ca_zero", "_ = ziguard.CheckedAllocator(0);", bad_ml),
+        ("ca_65", "_ = ziguard.CheckedAllocator(65);", bad_ml),
+    )
+    with tempfile.TemporaryDirectory(prefix="ziguard-comptime-") as td:
+        for name, body, needle in cases:
+            src = Path(td) / f"{name}.zig"
+            src.write_text(
+                'const ziguard = @import("ziguard");\n'
+                "pub const panic = ziguard.panic;\n"
+                f"pub export fn proof_bad() void {{\n{body}\n}}\n",
+                encoding="utf-8",
+            )
+            res = run_cmd([ziguard, "verify", "--json", str(src)], cwd=repo)
+            assert res.returncode == 1, (name, res.stdout, res.stderr)
+            row = json.loads(res.stdout)["results"][0]
+            assert row["status"] == "compile_error", (name, row)
+            assert_contains(row["reason"], needle, name)
 
 
 def main() -> int:
@@ -253,6 +380,8 @@ def main() -> int:
         try:
             test_align_up_cli(ziguard, repo)
             test_drift_and_failure_modes(ziguard, repo)
+            test_allocator_and_union_messages(ziguard, repo)
+            test_compile_error_rejections(ziguard, repo)
             test_security_and_hardening_regressions(ziguard, repo)
             test_release_regressions(ziguard, repo)
             test_installed_prefix_beats_parent_shadowing(ziguard)

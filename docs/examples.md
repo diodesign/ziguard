@@ -17,6 +17,10 @@ capability in ziguard, culminating in a complete standalone Zig package under
 | Reachability | `examples/reachability/vacuous.zig` | Fail (`0/1 cover`) | Contradictory `ziguard.assume` caught loudly by default `--cover cover` checking. |
 | Reachability | `examples/reachability/branches.zig` | Pass (`6/6 cover`) | Finite state-machine safety invariants with 100% branch reachability. |
 | Rich Zig types | `examples/structures/page_entry.zig` | Pass (`8/8 cover`) | `packed struct(u64)`, `extern struct`, exhaustive and non-exhaustive enums, backing-array slices, and Not-a-Number (NaN)-safe `f32`/`f64` math. |
+| Tagged unions | `examples/unions/commands.zig` | Pass (`9/9 cover`) | Explicit and non-exhaustive tagged unions via `ziguard.any`, `ziguard.anyRange`, and `ziguard.anySlice`. |
+| Tagged unions | `examples/unions/buggy.zig` | Fail (`inactive union field`) | Unchecked inactive tagged-union field read caught by `ziguard.panic.inactiveUnionField`. |
+| Allocators | `examples/allocators/checked.zig` | Pass (`8/8 cover`, `--object-bits 10`) | `std.heap.FixedBufferAllocator` + `ArrayList.initBuffer` and `ziguard.CheckedAllocator` with `.nondet` Out-Of-Memory (OOM), `errdefer`, non-Last-In First-Out (LIFO) frees, and `realloc`. |
+| Allocators | `examples/allocators/buggy.zig` | Fail (`memory leak detected`) | Missing `errdefer` on an OOM path caught loudly by `defer ca.assertNoLeaks()`. |
 | Full project | `examples/showcase/` | Pass (`host` + `riscv64-freestanding`) | Standalone Zig package adopting ziguard with `--dep` imports and a negative demo proof. |
 
 ## Running the tour
@@ -35,7 +39,8 @@ Syntax Tree (AST) parser:
 ```
 
 Run every must-pass tour example and the showcase proof suite via the
-top-level build step:
+top-level build step (add `-j1` on memory-constrained hosts to run CBMC
+invocations sequentially):
 
 ```bash
 zig build verify-examples
@@ -142,6 +147,64 @@ together in one harness:
 ./zig-out/bin/ziguard verify --json examples/structures/page_entry.zig
 ./zig-out/bin/ziguard verify --target riscv64-freestanding \
   examples/structures/page_entry.zig
+```
+
+### 6. Tagged unions and convenience helpers
+
+`examples/unions/commands.zig` exercises `ziguard.any` on tagged unions
+alongside the `ziguard.anyRange` and `ziguard.anySlice` convenience helpers in
+`proof_tagged_unions_and_helpers`:
+
+- Explicit `union(CommandKind)` payloads covering `void`, scalar, and nested
+  struct variants
+- Non-exhaustive `union(OpenTag)` selecting strictly among declared variants
+- Inclusive integer bounds via `ziguard.anyRange` and caller-owned `[8]u8`
+  variable-length slices via `ziguard.anySlice`
+
+`examples/unions/buggy.zig` (`proof_inactive_union_field_buggy`) reads an
+inactive union payload (`return msg.ready;` at line `17`) without checking the
+active tag; CBMC catches `Zig panic: access of inactive union field` with a
+mapped `.zig:line:col`.
+
+```bash
+# Passes loop-free on host and freestanding targets with 9/9 `ziguard.cover`:
+./zig-out/bin/ziguard verify examples/unions/commands.zig
+./zig-out/bin/ziguard verify --target riscv64-freestanding \
+  examples/unions/commands.zig
+
+# Fails loudly at line 17 on `Zig panic: access of inactive union field`:
+./zig-out/bin/ziguard verify examples/unions/buggy.zig
+```
+
+### 7. Allocator-use verification (OOM, leaks, and `FixedBufferAllocator`)
+
+`examples/allocators/checked.zig` demonstrates both allocator verification
+tiers in one file (`8/8` `ziguard.cover` goals total: `4/4` per proof).
+Because both allocator proofs share one translation unit, pass
+`--object-bits 10` on the command line:
+
+- `proof_fixed_buffer_allocator`: Tier 1 baseline using stock
+  `std.heap.FixedBufferAllocator` paired with `std.ArrayList.initBuffer` and
+  `appendBounded` (`4/4` cover goals).
+- `proof_checked_allocator_oom_and_leaks`: Tier 2 `ziguard.CheckedAllocator(4)`
+  with `.oom = .nondet`, `defer ca.assertNoLeaks()`, `errdefer` cleanup,
+  non-LIFO frees, `realloc`, `liveCount()`, and `liveBytes()` (`4/4` cover
+  goals).
+
+`examples/allocators/buggy.zig` (`proof_allocator_leak_on_oom`) omits
+`errdefer` before a second allocation under `.oom = .nondet`; when the second
+allocation fails, `defer ca.assertNoLeaks();` at line `28` catches
+`ziguard.assert failed: ziguard.CheckedAllocator: memory leak detected`.
+
+```bash
+# Passes on host and freestanding targets with 8/8 `ziguard.cover` goals:
+./zig-out/bin/ziguard verify --object-bits 10 \
+  examples/allocators/checked.zig
+./zig-out/bin/ziguard verify --object-bits 10 \
+  --target riscv64-freestanding examples/allocators/checked.zig
+
+# Fails loudly at line 28 on `ziguard.CheckedAllocator: memory leak detected`:
+./zig-out/bin/ziguard verify examples/allocators/buggy.zig
 ```
 
 ## Standalone showcase project (`examples/showcase/`)

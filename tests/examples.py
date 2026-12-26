@@ -35,6 +35,11 @@ EXPECTED_HARNESSES = {
     "proof_vacuous_buggy",
     "proof_reachable_branches",
     "proof_page_entry_and_wire_types",
+    "proof_fixed_buffer_allocator",
+    "proof_checked_allocator_oom_and_leaks",
+    "proof_allocator_leak_on_oom",
+    "proof_tagged_unions_and_helpers",
+    "proof_inactive_union_field_buggy",
     "proof_align_up_contract",
     "proof_split_and_overlap_invariants",
     "proof_bounds_helpers_contract",
@@ -127,6 +132,44 @@ def test_must_pass_examples(ziguard: str, repo: Path) -> None:
         8,
         "page_entry_riscv64",
     )
+    assert_verify_pass_json(
+        ziguard,
+        repo,
+        ["--object-bits", "10", "examples/allocators/checked.zig"],
+        4,
+        "allocators_checked_host",
+    )
+    assert_verify_pass_json(
+        ziguard,
+        repo,
+        [
+            "--object-bits",
+            "10",
+            "--target",
+            "riscv64-freestanding",
+            "examples/allocators/checked.zig",
+        ],
+        4,
+        "allocators_checked_riscv64",
+    )
+    assert_verify_pass_json(
+        ziguard,
+        repo,
+        ["examples/unions/commands.zig"],
+        9,
+        "unions_commands_host",
+    )
+    assert_verify_pass_json(
+        ziguard,
+        repo,
+        [
+            "--target",
+            "riscv64-freestanding",
+            "examples/unions/commands.zig",
+        ],
+        9,
+        "unions_commands_riscv64",
+    )
 
 
 def test_must_fail_examples(ziguard: str, repo: Path) -> None:
@@ -202,6 +245,39 @@ def test_must_fail_examples(ziguard: str, repo: Path) -> None:
         "examples/reachability/vacuous.zig:20:" in g
         for g in vac_row["cover"]["unsatisfied"]
     ), vac_row
+
+    # 5. Allocator leak on OOM caught loudly by `defer ca.assertNoLeaks()`.
+    leak = run_cmd(
+        [ziguard, "verify", "--json", "examples/allocators/buggy.zig"],
+        cwd=repo,
+    )
+    assert leak.returncode == 1
+    leak_row = json.loads(leak.stdout)["results"][0]
+    assert leak_row["status"] == "fail", leak_row
+    assert_contains(
+        leak_row["reason"],
+        "ziguard.assert failed: "
+        "ziguard.CheckedAllocator: memory leak detected",
+        "allocators_buggy",
+    )
+    assert leak_row["location"]["file"] == "examples/allocators/buggy.zig"
+    assert leak_row["location"]["line"] == 28
+
+    # 6. Inactive tagged union field read caught by `inactiveUnionField`.
+    inact = run_cmd(
+        [ziguard, "verify", "--json", "examples/unions/buggy.zig"],
+        cwd=repo,
+    )
+    assert inact.returncode == 1
+    inact_row = json.loads(inact.stdout)["results"][0]
+    assert inact_row["status"] == "fail", inact_row
+    assert_contains(
+        inact_row["reason"],
+        "Zig panic: access of inactive union field",
+        "unions_buggy",
+    )
+    assert inact_row["location"]["file"] == "examples/unions/buggy.zig"
+    assert inact_row["location"]["line"] == 17
 
 
 def test_standalone_showcase(ziguard: str, repo: Path) -> None:
